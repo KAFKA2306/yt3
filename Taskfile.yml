@@ -90,6 +90,16 @@ tasks:
         echo "PUBLISH_READY_RUN=yawa_archive/yawa-{{.DATE}}{{if .SLOT}}-{{.SLOT}}{{end}}"
         echo "PUBLISH_COMMAND=task publish PROFILE=yawa -- yawa_archive/yawa-{{.DATE}}{{if .SLOT}}-{{.SLOT}}{{end}}"
 
+  asmr:rights-check:
+    desc: "Fail-closed check of the bs6aGuhVnXk0 upstream sheet O–T rights evidence before TTS/render (SHEET_JSON=<local export>)"
+    cmds:
+      - |
+        if [ -z "{{.SHEET_JSON}}" ] || [ ! -f "{{.SHEET_JSON}}" ]; then
+          echo "SHEET_JSON=<local export JSON> is required" >&2
+          exit 2
+        fi
+      - bun src/scripts/asmr_rights_check.ts "{{.SHEET_JSON}}"
+
   yawa:validate:
     desc: "Validate one 夜話アーカイブ episode end to end (DATE=YYYY-MM-DD required; SLOT optional; read-only)"
     cmds:

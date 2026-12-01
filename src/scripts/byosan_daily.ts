@@ -58,6 +58,7 @@ import {
 	loadPublishedByosanSourceUrls,
 	normalizedSourceUrl,
 } from "../domain/byosan/published_sources.js";
+import { BYOSAN_RESEARCH_WATCHPOINT_POLICY } from "../domain/byosan/research_watchpoints.js";
 import {
 	assertNoSourceNames,
 	assertSpeakableLines,
@@ -184,6 +185,7 @@ export function selectByosanStoryAngle(input: FeatureDraftInput): {
 			kind: "title",
 			schema: StorySelectionSchema,
 			prompt: [
+				BYOSAN_RESEARCH_WATCHPOINT_POLICY,
 				"あなたは秒算マネーの企画編集者です。記事一覧から、最も視聴者の頭に残る一つの構造的な発見を選びます。",
 				"候補に驚くべき結果の逆転、需給の詰まり、評価と利益の乖離、意外な歴史的な仕組みが一つでもあれば、それを選びます。記事内の数字の誤記や矛盾、出典上の不整合そのものを動画の題材にしません。そうした候補は退け、数字と仕組みが一貫した別の逆説を選びます。雇用予測、経済カレンダー、来週の予定、一般的な発表記事は、実質的な逆説が候補にある日は必ず退けます。最新公開時刻を価値の基準にしません。",
 				"まず同じ市場・期間・母集団で直接比べられる事実の逆転を探します。マグニフィセント7の利益成長率が他の493社を下回る一方で指数全体の利益成長が上向く、または利益予想が強いのに株価評価が落ちるような比較は、候補にあれば優先します。PJMの肩季に電力価格が跳ねるような、数字で確認できる供給制約も優先候補です。異なる市場の記事を一つに束ねるのは、記事が共通の仕組みを明示している場合に限ります。米国企業決算と日本の家計資金移動を、利回りやリスク選好の仮説だけで因果的につなぎません。",
@@ -619,6 +621,7 @@ export function generateFeatureSpec(
 		jsonSchema: ByosanFeatureDraftSchema,
 		prompt: [
 			system,
+			BYOSAN_RESEARCH_WATCHPOINT_POLICY,
 			`採用タイトル: ${titleProposal.value.title}`,
 			`本文前のタイトル批評: ${JSON.stringify(titleReview.value)}`,
 			`採用した物語の設計: ${JSON.stringify(storySelection)}`,
