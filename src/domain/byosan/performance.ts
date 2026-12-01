@@ -17,6 +17,14 @@ const AnalyticsRowSchema = z.object({
 	subscribers_gained: z.number().nullable().optional(),
 });
 
+// Performance aggregation only consumes packaging and production metadata.
+// Published run specs can predate the current narration contract, so parsing
+// the full feature schema here would reject valid historical observations.
+const ByosanPerformanceFeatureSpecSchema = ByosanFeatureSpecSchema.pick({
+	production: true,
+	packaging: true,
+});
+
 const PerformanceGroupSchema = z.object({
 	format: ByosanProductionFormatSchema,
 	packagingPattern: z.string().min(1),
@@ -83,7 +91,7 @@ function durationBucket(totalDurationSeconds: number): string {
 	return "gte_10m";
 }
 
-function packagingPattern(spec: ByosanFeatureSpec): string {
+function packagingPattern(spec: Pick<ByosanFeatureSpec, "packaging">): string {
 	const parts = [
 		spec.packaging?.freshness ? "freshness" : null,
 		spec.packaging?.relativeAnchor ? "relative" : null,
@@ -147,7 +155,9 @@ function discoverByosanAnalytics(db: Database, root: string): RunAnalytics[] {
 			.get(videoId);
 		if (!analytics) continue;
 		const parsedAnalytics = AnalyticsRowSchema.parse(analytics);
-		const spec = ByosanFeatureSpecSchema.parse(fs.readJsonSync(specPath));
+		const spec = ByosanPerformanceFeatureSpecSchema.parse(
+			fs.readJsonSync(specPath),
+		);
 		const state = fs.readJsonSync(statePath) as {
 			script?: { total_duration?: number };
 		};

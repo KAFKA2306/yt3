@@ -24,6 +24,8 @@ YT3（`byosan` / `yawa` / `humanity`）固有のモデル配分と GPU 排他運
 1. **共通 GPU 排他ロック（`~/.cache/yt3-gpu.lock`）**: `systemd/yt3-yawa-daily.service`（Irodori TTS）と `systemd/yt3-humanity-music.service`（YuE2）は共通ロックを `flock` で取得し、単発起動・即解放で VRAM 競合を防ぐ。
 2. **CPU / 0-VRAM 分離**: `byosan` の音声は CPU 版 `VOICEVOX Nemo`（port 50121）、3 チャンネルのテキスト執筆・タイトル・L2 ブラインド採点は VRAM 0MB のサブスク CLI（`agy` / `codex`）を使う。
 
+Scheduled yawa and humanity GPU services use scripts/run_with_gpu_exclusive.sh: it holds the shared lock, stops local-llm.service only when it was active, runs the task, and restarts the model afterward. This releases the RTX 3060 VRAM budget for media production while preserving an intentionally stopped model.
+
 ## 2. YT3 固有ルート（`config/model_routing.yaml` 連動）
 
 | YT3 工程 | プロバイダ | モデル ID | VRAM | 正本ファイル |
