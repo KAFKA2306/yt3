@@ -1,5 +1,10 @@
 # Script Transcript Index
 
+Before any automated TTS or rendering of `bs6aGuhVnXk0`, run the fail-closed
+rights check in [../RIGHTS_GATE.md](../RIGHTS_GATE.md). Columns O–T from the
+upstream sheet must each have verified rights metadata and HTTPS evidence;
+HTTP 401 or any unverified field is `NO-GO`.
+
 `docs/scripts/` には、各作品の全文文字起こしを番号付きで保存しています。
 
 ## Index
