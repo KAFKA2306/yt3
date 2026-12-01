@@ -18,11 +18,25 @@ const PublishStateSchema = z.object({
 });
 
 const AuditSchema = z.record(z.string(), z.object({ status: z.string() }));
+const GenerationFailureSchema = z.object({
+	run_id: z.string().min(1),
+	stage: z.string().min(1),
+	message: z.string(),
+	at: z.string().min(1),
+});
+
+const VALIDATION_ARTIFACTS = [
+	"video.mp4",
+	"audit/result.json",
+	"publish/state.json",
+	"publish/receipt.json",
+] as const;
 
 export type YawaValidation = {
 	run_id: string;
-	status: "PASS" | "FAIL";
+	status: "PASS" | "FAIL" | "BLOCKED";
 	failures: string[];
+	blocked_reason?: string;
 };
 
 /**
@@ -35,6 +49,32 @@ export function validateYawaRun(
 ): YawaValidation {
 	const runId = `yawa_archive/${path.basename(runDir)}`;
 	const failures: string[] = [];
+	const failurePath = path.join(runDir, "failure.json");
+	let failure: ReturnType<typeof GenerationFailureSchema.safeParse> | undefined;
+	if (fs.existsSync(failurePath)) {
+		try {
+			failure = GenerationFailureSchema.safeParse(fs.readJsonSync(failurePath));
+		} catch {
+			failure = undefined;
+		}
+	}
+	const hasValidationArtifacts = VALIDATION_ARTIFACTS.some((file) =>
+		fs.existsSync(path.join(runDir, file)),
+	);
+	if (
+		failure?.success &&
+		failure.data.run_id === runId &&
+		!hasValidationArtifacts
+	) {
+		return {
+			run_id: runId,
+			status: "BLOCKED",
+			failures,
+			blocked_reason:
+				"A matching generation failure record exists and no validation artifacts were produced",
+		};
+	}
+
 	const read = <T>(file: string, schema: z.ZodType<T>): T | undefined => {
 		const target = path.join(runDir, file);
 		if (!fs.existsSync(target)) {

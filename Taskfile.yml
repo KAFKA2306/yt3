@@ -101,7 +101,7 @@ tasks:
       - bun src/scripts/asmr_rights_check.ts "{{.SHEET_JSON}}"
 
   yawa:validate:
-    desc: "Validate one 夜話アーカイブ episode end to end (DATE=YYYY-MM-DD required; SLOT optional; read-only)"
+    desc: "Validate one 夜話アーカイブ episode end to end (DATE=YYYY-MM-DD required; SLOT optional; read-only; BLOCKED when generation failed without validation artifacts)"
     cmds:
       - |
         if ! printf '%s' "{{.DATE}}" | grep -Eq '^[0-9]{4}-[0-9]{2}-[0-9]{2}$'; then

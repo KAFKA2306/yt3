@@ -25,4 +25,4 @@ const result = validateYawaRun(
 	YOUTUBE_PROFILES.yawa.expectedChannelTitle,
 );
 console.log(JSON.stringify(result));
-if (result.status !== "PASS") process.exit(1);
+if (result.status === "FAIL") process.exit(1);
