@@ -33,11 +33,53 @@ function fixture(
 	return dir;
 }
 
+function failedFixture(runId = "yawa_archive/yawa-2026-11-30") {
+	const root = fs.mkdtempSync(path.join(os.tmpdir(), "yawa-val-failed-"));
+	const dir = path.join(root, "yawa-2026-11-30");
+	fs.ensureDirSync(dir);
+	fs.writeJsonSync(path.join(dir, "failure.json"), {
+		run_id: runId,
+		stage: "story_selection",
+		message: "provider failure detail is not a validation result",
+		at: "2026-11-30T11:30:00.000Z",
+	});
+	return dir;
+}
+
 describe("yawa run validation", () => {
 	test("passes a fully published run", () => {
 		const result = validateYawaRun(fixture(), TITLE);
 		expect(result.status).toBe("PASS");
 		expect(result.run_id).toMatch(/^yawa_archive\//);
+	});
+	test("blocks read-back validation when a recorded generation failure leaves no validation artifacts", () => {
+		const result = validateYawaRun(failedFixture(), TITLE);
+		expect(result.status).toBe("BLOCKED");
+		expect(result.failures).toEqual([]);
+		expect(result.blocked_reason).toContain("generation failure record");
+		expect(result.blocked_reason).not.toContain("provider failure detail");
+	});
+	test("treats a malformed failure marker as missing required artifacts", () => {
+		const dir = failedFixture();
+		fs.writeFileSync(path.join(dir, "failure.json"), "{");
+		const result = validateYawaRun(dir, TITLE);
+		expect(result.status).toBe("FAIL");
+		expect(result.failures.join(" ")).toContain("video.mp4 is missing");
+	});
+	test("fails a partial run even when it has a generation failure marker", () => {
+		const dir = failedFixture();
+		fs.writeFileSync(path.join(dir, "video.mp4"), "partial-video");
+		const result = validateYawaRun(dir, TITLE);
+		expect(result.status).toBe("FAIL");
+		expect(result.failures.join(" ")).toContain("audit/result.json is missing");
+	});
+	test("does not trust a failure marker for a different run", () => {
+		const result = validateYawaRun(
+			failedFixture("yawa_archive/yawa-2026-11-29"),
+			TITLE,
+		);
+		expect(result.status).toBe("FAIL");
+		expect(result.failures.join(" ")).toContain("video.mp4 is missing");
 	});
 	test("fails when privacy is not public", () => {
 		const result = validateYawaRun(fixture({ privacy: "private" }), TITLE);
