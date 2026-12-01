@@ -35,7 +35,14 @@ db/*.db-shm
 db/*.db-wal
 
 # Media & Assets
-assets/
+assets/*
+!assets/fonts/
+assets/fonts/*
+!assets/fonts/IBMPlexSansJP-Regular.otf
+!assets/fonts/Geist-Regular.otf
+!assets/fonts/LICENSE.txt
+!assets/fonts/OFL.txt
+!assets/fonts/SOURCES.md
 models/
 !analytics/models/
 *.mp4
