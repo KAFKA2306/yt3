@@ -4,6 +4,7 @@ import {
 	createYouTubeOAuthClient,
 	YOUTUBE_PROFILES,
 } from "./youtube_profiles.js";
+import { waitForProcessedPublicVideo } from "./youtube_readiness.js";
 
 export const BYOSAN_PLAYLIST_TITLE = "秒算マネー | Byosan";
 export const BYOSAN_PLAYLIST_DESCRIPTION =
@@ -59,6 +60,42 @@ async function playlistContainsVideo(
 	);
 }
 
+function sleep(ms: number): Promise<void> {
+	return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+export async function ensureVideoInPlaylist(
+	youtube: YouTube,
+	playlistId: string,
+	videoId: string,
+	options: { maxReadAttempts?: number; pollIntervalMs?: number } = {},
+): Promise<void> {
+	const maxReadAttempts = options.maxReadAttempts ?? 15;
+	const pollIntervalMs = options.pollIntervalMs ?? 2_000;
+	if (!Number.isInteger(maxReadAttempts) || maxReadAttempts < 1)
+		throw new Error("Playlist read-back attempts must be a positive integer");
+	if (!Number.isFinite(pollIntervalMs) || pollIntervalMs < 0)
+		throw new Error("Playlist read-back interval must be non-negative");
+	if (await playlistContainsVideo(youtube, playlistId, videoId)) return;
+	await youtube.playlistItems.insert({
+		part: ["snippet"],
+		requestBody: {
+			snippet: {
+				playlistId,
+				position: 0,
+				resourceId: { kind: "youtube#video", videoId },
+			},
+		},
+	});
+	for (let attempt = 1; attempt <= maxReadAttempts; attempt += 1) {
+		if (await playlistContainsVideo(youtube, playlistId, videoId)) return;
+		if (attempt < maxReadAttempts) await sleep(pollIntervalMs);
+	}
+	throw new Error(
+		`Byosan playlist read-back does not contain ${videoId} after ${maxReadAttempts} checks`,
+	);
+}
+
 export async function ensureByosanPlaylistForPublicVideo(
 	videoId: string,
 ): Promise<{
@@ -71,15 +108,7 @@ export async function ensureByosanPlaylistForPublicVideo(
 	const { auth } = await createYouTubeOAuthClient(profile.profileName);
 	await assertYouTubeChannelMatchesProfile(auth, profile);
 	const youtube = google.youtube({ version: "v3", auth });
-	const video = (await youtube.videos.list({ part: ["status"], id: [videoId] }))
-		.data.items?.[0];
-	if (
-		video?.status?.privacyStatus !== "public" ||
-		video.status.uploadStatus !== "processed"
-	)
-		throw new Error(
-			`Byosan playlist accepts only a processed public video: ${videoId}`,
-		);
+	await waitForProcessedPublicVideo(youtube, videoId, profile);
 
 	let playlistId = await findByosanPlaylist(youtube);
 	if (playlistId) {
@@ -109,19 +138,7 @@ export async function ensureByosanPlaylistForPublicVideo(
 	}
 	if (!playlistId)
 		throw new Error("YouTube did not return a Byosan playlist ID");
-	if (!(await playlistContainsVideo(youtube, playlistId, videoId)))
-		await youtube.playlistItems.insert({
-			part: ["snippet"],
-			requestBody: {
-				snippet: {
-					playlistId,
-					position: 0,
-					resourceId: { kind: "youtube#video", videoId },
-				},
-			},
-		});
-	if (!(await playlistContainsVideo(youtube, playlistId, videoId)))
-		throw new Error(`Byosan playlist read-back does not contain ${videoId}`);
+	await ensureVideoInPlaylist(youtube, playlistId, videoId);
 	const confirmed = await youtube.playlists.list({
 		part: ["snippet", "status"],
 		id: [playlistId],
