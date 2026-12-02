@@ -43,6 +43,14 @@ describe("Byosan humanizer date preservation", () => {
 });
 
 describe("Byosan humanizer factual qualification", () => {
+	test("rejects narration that points at source context or publication-relative time", () => {
+		expect(() =>
+			assertSpeakableLines([
+				{ index: 3, text: "記事のtodayまでに株価が7.1％上昇しました。" },
+			]),
+		).toThrow("BYOSAN_HUMANIZER_META_SPEECH: source_name_in_narration");
+	});
+
 	test("allows a concise, story-relevant statement that a signal does not guarantee a bottom", () => {
 		expect(() =>
 			assertSpeakableLines([
