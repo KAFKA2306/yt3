@@ -36,6 +36,10 @@ import {
 	type YawaCharacter,
 	yawaAudit,
 } from "../domain/yawa_daily.js";
+import {
+	buildYawaLoopMixFilter,
+	parseYawaLoopMixMinutes,
+} from "../domain/yawa_mix_duration.js";
 import { installPrepareLockSignalCleanup } from "../domain/yawa_prepare_lock.js";
 import { ROOT } from "../io/core.js";
 import { invokeCreativeStructured } from "../io/creative.js";
@@ -1076,7 +1080,106 @@ function renderImages(
 	}
 }
 
-function renderVideo(_draft: ScriptDraft, audio: string, dir: string): string {
+function renderLoopMix(audio: string, dir: string, minutes: number): string {
+	const targetSeconds = minutes * 60;
+	const sourceSeconds = probeSeconds(audio);
+	const sourceHash = fileHash(audio);
+	const output = path.join(dir, `final_mix.loop-${minutes}m.wav`);
+	const receiptPath = `${output}.json`;
+	if (fs.existsSync(output)) {
+		if (!fs.existsSync(receiptPath))
+			throw new StepFailure(
+				"video-audio",
+				`existing loop mix has no receipt: ${path.basename(output)}`,
+			);
+		const receipt = fs.readJsonSync(receiptPath) as {
+			source_sha256?: string;
+			output_sha256?: string;
+			target_minutes?: number;
+		};
+		if (
+			receipt.source_sha256 !== sourceHash ||
+			receipt.output_sha256 !== fileHash(output) ||
+			receipt.target_minutes !== minutes ||
+			Math.abs(probeSeconds(output) - targetSeconds) >
+				Math.max(config.audit.duration_tolerance_seconds, 0.25)
+		)
+			throw new StepFailure(
+				"video-audio",
+				`existing loop mix receipt does not match its source: ${path.basename(output)}`,
+			);
+		return output;
+	}
+	const loopCount = Math.max(
+		1,
+		Math.ceil((targetSeconds + 1) / Math.max(1, sourceSeconds - 1)),
+	);
+	const filter = buildYawaLoopMixFilter(loopCount, targetSeconds);
+	const temp = path.join(
+		dir,
+		`.final_mix.loop-${minutes}m.${process.pid}.tmp.wav`,
+	);
+	try {
+		const inputArgs = Array.from({ length: loopCount }, () => [
+			"-i",
+			audio,
+		]).flat();
+		run("video-audio", [
+			"ffmpeg",
+			"-y",
+			"-loglevel",
+			"error",
+			...inputArgs,
+			"-filter_complex",
+			filter,
+			"-map",
+			"[outa]",
+			"-ar",
+			"48000",
+			"-ac",
+			"1",
+			"-c:a",
+			"pcm_s24le",
+			temp,
+		]);
+		const outputSeconds = assertPlayable(temp);
+		if (
+			Math.abs(outputSeconds - targetSeconds) >
+			Math.max(config.audit.duration_tolerance_seconds, 0.25)
+		)
+			throw new StepFailure(
+				"video-audio",
+				`loop mix duration does not equal ${minutes} minutes`,
+			);
+		fs.renameSync(temp, output);
+		writeJsonAtomic(receiptPath, {
+			source_sha256: sourceHash,
+			output_sha256: fileHash(output),
+			target_minutes: minutes,
+			loop_count: loopCount,
+			crossfade_seconds: 1,
+			created_at: new Date().toISOString(),
+		});
+		console.log(
+			`[yawa] loop mix duration=${minutes}m loops=${loopCount} crossfade=1s`,
+		);
+		return output;
+	} finally {
+		if (fs.existsSync(temp)) fs.removeSync(temp);
+	}
+}
+
+function renderVideo(
+	_draft: ScriptDraft,
+	sourceAudio: string,
+	dir: string,
+): string {
+	const loopMinutes = parseYawaLoopMixMinutes(
+		process.env.YT3_YAWA_LOOP_MIX_MINUTES,
+	);
+	const audio = loopMinutes
+		? renderLoopMix(sourceAudio, dir, loopMinutes)
+		: sourceAudio;
 	const output = path.join(dir, config.video.file);
 	const audioSeconds = probeSeconds(audio);
 	const record = path.join(dir, `${path.parse(output).name}.jizura.json`);
