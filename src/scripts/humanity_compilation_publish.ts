@@ -20,6 +20,7 @@ import {
 	resolveDailyLogPath,
 	writeRunEvidence,
 } from "../io/utils/stability.js";
+import { ensureYouTubeVideoVisibility } from "../io/utils/youtube_visibility.js";
 
 type RecordValue = Record<string, unknown>;
 type Args = Record<string, string>;
@@ -38,7 +39,11 @@ function parseArgs(values: string[]): Args {
 		args[key] = content;
 	}
 	for (const key of Object.keys(args)) {
-		if (!["use-case", "date", "count", "mood"].includes(key)) {
+		if (
+			!["use-case", "date", "count", "mood", "revision", "supersedes"].includes(
+				key,
+			)
+		) {
 			throw new Error(`Unsupported publication option: --${key}`);
 		}
 	}
@@ -121,16 +126,22 @@ async function main(): Promise<void> {
 	const date = args.date as string;
 	const useCase = args["use-case"] as string;
 	const mood = args.mood?.trim();
-	const compileArgs = Object.entries(args).map(
-		([key, value]) => `--${key}=${value}`,
-	);
+	const revision = args.revision?.trim();
+	const supersededVideoId = args.supersedes?.trim();
+	if (revision && !/^[a-z0-9][a-z0-9-]{0,31}$/.test(revision))
+		throw new Error("--revision must be a lowercase alphanumeric slug");
+	if (supersededVideoId && !/^[A-Za-z0-9_-]{11}$/.test(supersededVideoId))
+		throw new Error("--supersedes must be an 11-character YouTube video ID");
+	const compileArgs = Object.entries(args)
+		.filter(([key]) => key !== "supersedes")
+		.map(([key, value]) => `--${key}=${value}`);
 	run("bun", [
 		"src/scripts/humanity_compilation.ts",
 		"--prepare-only",
 		...compileArgs,
 	]);
 
-	const outputName = `${date}-${useCase}${mood ? `-${mood}` : ""}`;
+	const outputName = `${date}-${useCase}${mood ? `-${mood}` : ""}${revision ? `-${revision}` : ""}`;
 	const outputDir = path.join(
 		ROOT,
 		"artifacts/humanity_compilations",
@@ -154,7 +165,8 @@ async function main(): Promise<void> {
 	const runSuffix = mood
 		? `-${createHash("sha256").update(mood).digest("hex").slice(0, 8)}`
 		: "";
-	const runName = `${date}-compilation-${useCase}${runSuffix}`;
+	const revisionSuffix = revision ? `-${revision}` : "";
+	const runName = `${date}-compilation-${useCase}${runSuffix}${revisionSuffix}`;
 	const runId = `humanity_observatory/${runName}`;
 	const runDir = path.join(ROOT, "runs/humanity_observatory", runName);
 	fs.ensureDirSync(runDir);
@@ -278,6 +290,42 @@ async function main(): Promise<void> {
 		);
 	}
 
+	let supersededVisibility: string | undefined;
+	if (supersededVideoId && supersededVideoId !== result.youtube.video_id) {
+		const oldVideo = (
+			await youtube.videos.list({
+				part: ["snippet", "status"],
+				id: [supersededVideoId],
+			})
+		).data.items?.[0];
+		if (
+			!oldVideo ||
+			oldVideo.snippet?.channelId !== profile.expectedChannelId ||
+			!(
+				oldVideo.status?.privacyStatus === "public" ||
+				oldVideo.status?.privacyStatus === "private"
+			)
+		) {
+			throw new Error(
+				"Superseded compilation is missing or belongs to another channel",
+			);
+		}
+		const oldState = await ensureYouTubeVideoVisibility(
+			auth,
+			supersededVideoId,
+			"private",
+		);
+		if (
+			oldState.channel_id !== profile.expectedChannelId ||
+			oldState.current_privacy_status !== "private"
+		) {
+			throw new Error(
+				"Superseded compilation did not verify private after replacement publication",
+			);
+		}
+		supersededVisibility = oldState.current_privacy_status;
+	}
+
 	const verifiedAt = new Date().toISOString();
 	const verifiedManifest = {
 		...manifest,
@@ -289,6 +337,13 @@ async function main(): Promise<void> {
 		verified_at: verifiedAt,
 		playlist_url: `${YOUTUBE_PLAYLIST_URL}${encodeURIComponent(publicPlaylistId)}`,
 		playlist_status: "VERIFIED",
+		...(supersededVideoId
+			? {
+					supersedes_video_id: supersededVideoId,
+					supersedes_video_url: `https://www.youtube.com/watch?v=${supersededVideoId}`,
+					supersedes_privacy_status: supersededVisibility ?? "unverified",
+				}
+			: {}),
 	};
 	fs.writeJsonSync(manifestPath, verifiedManifest, { spaces: 2 });
 	fs.writeJsonSync(

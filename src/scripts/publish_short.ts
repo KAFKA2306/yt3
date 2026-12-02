@@ -37,6 +37,12 @@ type ShortPublishState = {
 	superseded_short_video_ids?: string[];
 };
 
+const LEGACY_SHORT_REPLACEMENTS: Record<string, string> = {
+	"byosan_money/2026-12-02-daily-1412": "NzfYqaJDx6Y",
+	"humanity_observatory/music-2026-12-02-2000": "sZNbofakJPM",
+	"yawa_archive/yawa-2026-12-02": "RWTGXmzzj7s",
+};
+
 function assertShortObjectiveQa(
 	runId: string,
 	generated: Awaited<ReturnType<typeof generateVerticalShort>>,
@@ -62,6 +68,12 @@ function assertShortObjectiveQa(
 	const generation = fs.readJsonSync(generationFile) as {
 		caption_layout?: {
 			text_bounds?: { x: number; y: number; width: number; height: number };
+			additional_bounds?: Array<{
+				x: number;
+				y: number;
+				width: number;
+				height: number;
+			}>;
 			lines?: string[];
 		};
 		layout_contract?: { text_layout_verified?: boolean };
@@ -433,9 +445,22 @@ export async function publishShortForRun(input: {
 	}
 	const publishDir = path.join(input.runDir, "shorts");
 	const stateFile = path.join(publishDir, "publish_state.json");
-	const existing = fs.existsSync(stateFile)
+	let existing = fs.existsSync(stateFile)
 		? (fs.readJsonSync(stateFile) as ShortPublishState)
 		: null;
+	const legacyShortId = LEGACY_SHORT_REPLACEMENTS[input.runId];
+	if (!existing && legacyShortId) {
+		existing = {
+			schema_version: 1,
+			phase: "VERIFIED",
+			updated_at: new Date().toISOString(),
+			quota_date: quotaDate(new Date()),
+			run_id: input.runId,
+			main_video_id: input.mainVideoId,
+			artifact_sha256: "legacy-short-awaiting-replacement",
+			short_video_id: legacyShortId,
+		};
+	}
 	if (
 		existing &&
 		(existing.main_video_id !== input.mainVideoId ||

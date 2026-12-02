@@ -239,7 +239,7 @@ tasks:
     cmds: ["bun src/scripts/byosan_regime_watch.ts {{.CLI_ARGS}}"]
 
   publish:
-    desc: "Publish a full episode to YouTube and then generate/publish its isolated linked 9:16 Short when the full episode is public (PROFILE=byosan|yawa|humanity; required)"
+    desc: "Publish a full episode and linked Short (PROFILE=byosan|yawa|humanity); for a full replacement, set YT3_SUPERSEDE_VIDEO_ID and YT3_RELINK_EXISTING_SHORT_ID together to relink the current public Short and privatize the superseded full after read-back"
     cmds: ["YOUTUBE_CHANNEL_PROFILE={{.PROFILE}} bun src/scripts/publish_youtube.ts {{.CLI_ARGS}}"]
 
   shorts:prepare:

@@ -36,4 +36,20 @@ describe("Humanity compilation preparation mode", () => {
 			date: "2026-12-02",
 		});
 	});
+
+	test("uses an explicit revision suffix for replacement compilations", () => {
+		expect(
+			parseArgs([
+				"--prepare-only",
+				"--use-case=q3_daily_flow",
+				"--date=2026-12-02",
+				"--revision=p1-overhaul",
+			]),
+		).toEqual({
+			"prepare-only": "true",
+			"use-case": "q3_daily_flow",
+			date: "2026-12-02",
+			revision: "p1-overhaul",
+		});
+	});
 });

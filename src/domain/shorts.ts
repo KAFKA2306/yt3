@@ -84,43 +84,40 @@ export function buildShortMetadata(input: {
 	const fullUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(input.fullVideoId)}`;
 	const suffix = " #Shorts";
 	const title = `${input.title.slice(0, Math.max(0, 100 - suffix.length))}${suffix}`;
+	const publicTags = (input.tags ?? []).filter(
+		(tag) =>
+			!/^[a-z][a-z0-9]+(?:_[a-z0-9]+)+$/i.test(tag) && !/[\r\n]/.test(tag),
+	);
 	return {
 		title,
 		description: `${input.hook}\n\n本編はこちら：${fullUrl}`,
-		tags: [...new Set([...(input.tags ?? []), "Shorts"])].slice(0, 500),
+		tags: [...new Set([...publicTags, "Shorts"])].slice(0, 500),
 		fullVideoUrl: fullUrl,
 	};
 }
 
-const SHORT_WIDTH = 1080;
-const SHORT_HEIGHT = 1920;
-const HOOK_FONT_SIZE = 44;
-const HOOK_MAX_CHARS_PER_LINE = 18;
-const HOOK_MAX_LINES = 2;
-const HOOK_TOP = 1300;
-const HOOK_LINE_HEIGHT = 54;
-const HOOK_BOX_PADDING = 24;
+const CAPTION_MAX_CHARS_PER_LINE = 14;
+const CAPTION_FONT_SIZE = 57;
 const SHORT_SAFE_ZONE = {
-	left: 70,
-	right: 940,
-	top: 150,
-	bottom: 1500,
+	left: 64,
+	right: 910,
+	top: 220,
+	bottom: 1480,
 } as const;
-const SHORT_SOURCE_VIEWPORT = {
-	x: (SHORT_WIDTH - 760) / 2,
-	y: (SHORT_HEIGHT - 428) / 2,
-	width: 760,
-	height: 428,
-} as const;
+
+type TimedCaption = { start: number; end: number; text: string };
 
 export type ShortHookLayout = {
 	lines: string[];
 	font_size: number;
-	line_height: number;
 	safe_zone: typeof SHORT_SAFE_ZONE;
-	source_viewport: typeof SHORT_SOURCE_VIEWPORT;
-	box: { x: number; y: number; width: number; height: number };
 	text_bounds: { x: number; y: number; width: number; height: number };
+	additional_bounds: Array<{
+		x: number;
+		y: number;
+		width: number;
+		height: number;
+	}>;
 };
 
 /** Wrap hook text and fail closed unless its measured conservative bounds fit
@@ -139,61 +136,215 @@ export function layoutShortHook(value: string): ShortHookLayout {
 		value.normalize("NFC").replace(/\s+/g, " ").trim(),
 	);
 	if (!characters.length) throw new Error("SHORT_HOOK_LAYOUT_EMPTY");
+	if (characters.length > CAPTION_MAX_CHARS_PER_LINE * 3)
+		throw new Error("SHORT_HOOK_LAYOUT_TOO_MANY_LINES: maximum 42 characters");
 	const lines: string[] = [];
 	for (
 		let index = 0;
 		index < characters.length;
-		index += HOOK_MAX_CHARS_PER_LINE
+		index += CAPTION_MAX_CHARS_PER_LINE
 	) {
 		lines.push(
-			characters.slice(index, index + HOOK_MAX_CHARS_PER_LINE).join(""),
+			characters.slice(index, index + CAPTION_MAX_CHARS_PER_LINE).join(""),
 		);
 	}
-	if (lines.length > HOOK_MAX_LINES) {
-		throw new Error(
-			`SHORT_HOOK_LAYOUT_TOO_MANY_LINES: ${lines.length} exceeds ${HOOK_MAX_LINES}`,
-		);
-	}
-	const textWidth =
-		Math.max(...lines.map((line) => Array.from(line).length)) * HOOK_FONT_SIZE;
-	const textHeight = lines.length * HOOK_LINE_HEIGHT;
-	const textX = Math.round((SHORT_WIDTH - textWidth) / 2 - 40);
-	const box = {
-		x: textX - HOOK_BOX_PADDING,
-		y: HOOK_TOP - HOOK_BOX_PADDING,
-		width: textWidth + HOOK_BOX_PADDING * 2,
-		height: textHeight + HOOK_BOX_PADDING * 2,
-	};
+	const textWidth = 812;
+	const textHeight = Math.max(1, lines.length) * 76;
 	const text_bounds = {
-		x: textX,
-		y: HOOK_TOP,
+		x: 80,
+		y: 800,
 		width: textWidth,
 		height: textHeight,
 	};
 	if (
-		SHORT_SOURCE_VIEWPORT.x < SHORT_SAFE_ZONE.left ||
-		SHORT_SOURCE_VIEWPORT.x + SHORT_SOURCE_VIEWPORT.width >
-			SHORT_SAFE_ZONE.right ||
-		SHORT_SOURCE_VIEWPORT.y < SHORT_SAFE_ZONE.top ||
-		SHORT_SOURCE_VIEWPORT.y + SHORT_SOURCE_VIEWPORT.height >
-			SHORT_SAFE_ZONE.bottom ||
-		box.x < SHORT_SAFE_ZONE.left ||
-		box.x + box.width > SHORT_SAFE_ZONE.right ||
-		box.y < SHORT_SAFE_ZONE.top ||
-		box.y + box.height > SHORT_SAFE_ZONE.bottom
+		text_bounds.x < SHORT_SAFE_ZONE.left ||
+		text_bounds.x + text_bounds.width > SHORT_SAFE_ZONE.right ||
+		text_bounds.y < SHORT_SAFE_ZONE.top ||
+		text_bounds.y + text_bounds.height > SHORT_SAFE_ZONE.bottom
 	) {
 		throw new Error(
-			`SHORT_HOOK_LAYOUT_OUT_OF_SAFE_ZONE: ${JSON.stringify(box)}`,
+			`SHORT_HOOK_LAYOUT_OUT_OF_SAFE_ZONE: ${JSON.stringify(text_bounds)}`,
 		);
 	}
 	return {
 		lines,
-		font_size: HOOK_FONT_SIZE,
-		line_height: HOOK_LINE_HEIGHT,
+		font_size: CAPTION_FONT_SIZE,
 		safe_zone: SHORT_SAFE_ZONE,
-		source_viewport: SHORT_SOURCE_VIEWPORT,
-		box,
 		text_bounds,
+		additional_bounds: [{ x: 80, y: 232, width: 812, height: 116 }],
+	};
+}
+
+function parseAssTime(value: string): number {
+	const match = value.match(/^(\d+):(\d{2}):(\d{2})\.(\d{2})$/);
+	if (!match) return Number.NaN;
+	return (
+		Number(match[1]) * 3600 +
+		Number(match[2]) * 60 +
+		Number(match[3]) +
+		Number(match[4]) / 100
+	);
+}
+
+function captionsFromTimedText(file: string): TimedCaption[] {
+	const source = fs.readFileSync(file, "utf8");
+	if (/\.ass$/i.test(file)) {
+		return source
+			.split(/\r?\n/)
+			.filter((line) => line.startsWith("Dialogue:"))
+			.map((line) => {
+				const fields = line.slice("Dialogue:".length).split(",");
+				const start = parseAssTime(fields[1] ?? "");
+				const end = parseAssTime(fields[2] ?? "");
+				const text = fields
+					.slice(9)
+					.join(",")
+					.replace(/\{[^}]*\}/g, "")
+					.replace(/\\N/g, " ")
+					.replace(/\\n/g, " ")
+					.replace(/\s+/g, " ")
+					.trim();
+				return { start, end, text };
+			})
+			.filter(
+				(cue) => Number.isFinite(cue.start) && cue.end > cue.start && cue.text,
+			);
+	}
+	const rows = source
+		.split(/\r?\n/)
+		.flatMap((line) => {
+			const match = line.match(/^\[(\d{1,2}):(\d{2})(?:[.:](\d{1,3}))?\](.*)$/);
+			if (!match) return [];
+			const fraction = match[3] ?? "0";
+			const seconds =
+				Number(match[1]) * 60 + Number(match[2]) + Number(`0.${fraction}`);
+			const text = (match[4] ?? "")
+				.replace(/<[^>]+>/g, "")
+				.replace(/\s+/g, " ")
+				.trim();
+			return text ? [{ start: seconds, end: seconds + 2.4, text }] : [];
+		})
+		.sort((a, b) => a.start - b.start);
+	return rows.map((cue, index) => ({
+		...cue,
+		end: Math.min(cue.end, rows[index + 1]?.start ?? cue.end),
+	}));
+}
+
+function splitJapaneseCaption(text: string): string[] {
+	const chars = Array.from(text.replace(/\s+/g, " ").trim());
+	const groups: string[] = [];
+	for (let index = 0; index < chars.length; index += CAPTION_MAX_CHARS_PER_LINE)
+		groups.push(
+			chars.slice(index, index + CAPTION_MAX_CHARS_PER_LINE).join(""),
+		);
+	return groups;
+}
+
+function timedCaptions(runDir: string, duration: number): TimedCaption[] {
+	const source = [
+		"subtitles.ass",
+		"video.lrc",
+		"captions.lrc",
+		"song.lrc",
+		"lyrics.lrc",
+	]
+		.map((name) => path.join(runDir, name))
+		.find((file) => fs.existsSync(file));
+	if (!source) throw new Error(`No timed captions are available for ${runDir}`);
+	const result: TimedCaption[] = [];
+	for (const cue of captionsFromTimedText(source)) {
+		if (cue.start >= duration) continue;
+		const end = Math.min(duration, cue.end);
+		if (end <= cue.start) continue;
+		const chunks = splitJapaneseCaption(cue.text);
+		const sourceInterval = (end - cue.start) / chunks.length;
+		const interval = Math.min(2, sourceInterval);
+		chunks.forEach((text, index) => {
+			const start = cue.start + sourceInterval * index;
+			result.push({
+				start,
+				end: Math.min(end, start + interval),
+				text,
+			});
+		});
+	}
+	const visible = result.filter((cue) => cue.end - cue.start >= 0.45);
+	if (visible.length < 4)
+		throw new Error(
+			`Short needs timed phrase captions; found only ${visible.length} cues in ${source}`,
+		);
+	return visible;
+}
+
+function wrapCaption(text: string): string {
+	const chars = Array.from(text);
+	const lines: string[] = [];
+	for (let index = 0; index < chars.length; index += CAPTION_MAX_CHARS_PER_LINE)
+		lines.push(chars.slice(index, index + CAPTION_MAX_CHARS_PER_LINE).join(""));
+	return lines.join("\n");
+}
+
+function shortBannerTopic(title: string, fallback: string): string {
+	const firstTitle = title.split(/[|｜]/, 1)[0]?.trim() || fallback;
+	const chars = Array.from(firstTitle);
+	return chars.length <= CAPTION_MAX_CHARS_PER_LINE
+		? firstTitle
+		: `${chars.slice(0, CAPTION_MAX_CHARS_PER_LINE - 1).join("")}…`;
+}
+
+function lrcTimestamp(seconds: number): string {
+	const centiseconds = Math.round(Math.max(0, seconds) * 100);
+	const minutes = Math.floor(centiseconds / 6000);
+	const remainder = centiseconds % 6000;
+	return `[${String(minutes).padStart(2, "0")}:${String(Math.floor(remainder / 100)).padStart(2, "0")}.${String(remainder % 100).padStart(2, "0")}]`;
+}
+
+function byosanOpeningPanel(runDir: string): {
+	bullets: string[];
+	leftLabel: string;
+	leftValue: string;
+	rightLabel: string;
+	rightValue: string;
+} | null {
+	const timeline = record(
+		path.join(runDir, "media/video/jizura_timeline.json"),
+	);
+	const segments = Array.isArray(timeline.segments) ? timeline.segments : [];
+	const first = (segments[0] as JsonRecord | undefined) ?? {};
+	const stats = Array.isArray(first.stats) ? (first.stats as JsonRecord[]) : [];
+	const left = stats.find((item) => /vix/i.test(String(item.label ?? "")));
+	const right = stats.find((item) => item !== left);
+	const leftValue = text(left?.value);
+	const rightValue = text(right?.value);
+	const leftLabel = text(left?.label);
+	const rightLabel = text(right?.label);
+	if (!leftValue || !rightValue || !leftLabel || !rightLabel) return null;
+	const state = record(path.join(runDir, "state.json"));
+	const script = (state.script as JsonRecord | undefined) ?? {};
+	const sourceLines = Array.isArray(script.lines)
+		? (script.lines as JsonRecord[])
+		: [];
+	const ratioLine = sourceLines
+		.map((line) => text(line.text) ?? "")
+		.find(
+			(line) =>
+				/\d+回/.test(line) && /\d+回/.test(line.slice(line.indexOf("回") + 1)),
+		);
+	const ratioMatch = ratioLine?.match(/(\d+)回.*?(\d+)回/);
+	const thirdBullet = ratioMatch
+		? `${ratioMatch[1]}回中${ratioMatch[2]}回上昇`
+		: "恐怖の後に反発";
+	return {
+		bullets: [
+			`${leftLabel} ${leftValue}`,
+			`${rightLabel} ${rightValue}`,
+			thirdBullet,
+		].map((item) => Array.from(item).slice(0, 14).join("")),
+		leftLabel,
+		leftValue,
+		rightLabel: rightLabel,
+		rightValue,
 	};
 }
 
@@ -252,6 +403,7 @@ export async function generateVerticalShort(input: {
 		throw new Error(`Full episode title is missing for ${input.runId}`);
 	const hook = shortCaptionHook(input.runDir, title);
 	const hookLayout = layoutShortHook(hook);
+	const topic = Array.from(hook).slice(0, 14).join("");
 	const shortMetadata = buildShortMetadata({
 		title,
 		hook,
@@ -260,15 +412,10 @@ export async function generateVerticalShort(input: {
 			? metadata.tags.filter((tag): tag is string => typeof tag === "string")
 			: [],
 	});
-	const outputDir = input.outputDir ?? path.join(input.runDir, "shorts");
+	const outputDir = input.outputDir ?? path.join(input.runDir, "shorts/native");
 	fs.ensureDirSync(outputDir);
-	const captionPath = path.join(outputDir, "caption.txt");
-	fs.writeFileSync(captionPath, hookLayout.lines.join("\n"));
 	const output = path.join(outputDir, "short.mp4");
 	const partial = path.join(outputDir, "short.partial.mp4");
-	const font = path.join(ROOT, "assets/fonts/IBMPlexSansJP-Regular.otf");
-	if (!fs.existsSync(font))
-		throw new Error(`Short caption font is missing: ${font}`);
 	const probe = JSON.parse(
 		run("ffprobe", [
 			"-v",
@@ -287,40 +434,167 @@ export async function generateVerticalShort(input: {
 		);
 	}
 	const durationSeconds = Math.min(60, sourceDuration);
-	const filter = [
-		`color=c=0x181922:s=${SHORT_WIDTH}x${SHORT_HEIGHT}:r=30:d=${durationSeconds}[background]`,
-		`[0:v]fps=30,scale=${SHORT_SOURCE_VIEWPORT.width}:${SHORT_SOURCE_VIEWPORT.height}:force_original_aspect_ratio=decrease[foreground]`,
-		`[background][foreground]overlay=(W-w)/2:(H-h)/2,drawtext=fontfile=${font}:textfile=${captionPath}:expansion=none:fontcolor=white:borderw=3:bordercolor=black:fontsize=${HOOK_FONT_SIZE}:line_spacing=${hookLayout.line_height - HOOK_FONT_SIZE}:x=(w-text_w)/2-40:y=${HOOK_TOP}:box=1:boxcolor=black@0.62:boxborderw=${HOOK_BOX_PADDING}[outv]`,
-	].join(";");
+	const cues = timedCaptions(input.runDir, durationSeconds);
+	fs.writeJsonSync(path.join(outputDir, "captions.json"), cues, { spaces: 2 });
+	const domain = input.runId.split("/")[0];
+	if (
+		!domain ||
+		!["byosan_money", "humanity_observatory", "yawa_archive"].includes(domain)
+	) {
+		throw new Error(`Unsupported Shorts domain: ${input.runId}`);
+	}
+	const byosanPanel =
+		domain === "byosan_money" ? byosanOpeningPanel(input.runDir) : null;
+	const shortDate =
+		input.runId
+			.match(/20\d{2}-(\d{2})-(\d{2})/)
+			?.slice(1)
+			.join("/") ?? "今朝";
+	const visualTopic = byosanPanel
+		? `今朝の要点 | ${shortDate}`
+		: shortBannerTopic(title, topic);
+	const artist = byosanPanel
+		? `${byosanPanel.leftValue} → ${byosanPanel.rightValue}`
+		: domain === "humanity_observatory"
+			? "雨晴はう"
+			: "夜話アーカイブ";
+	const openingCues = splitJapaneseCaption(hook);
+	const openingEnd = 0.1 + openingCues.length * 1.2;
+	const intro: TimedCaption[] = byosanPanel
+		? [
+				{
+					start: 0.1,
+					end: 0.82,
+					text: `${byosanPanel.leftLabel} ${byosanPanel.leftValue}`,
+				},
+				{
+					start: 0.82,
+					end: 1.48,
+					text: `${byosanPanel.rightLabel} ${byosanPanel.rightValue}`,
+				},
+				{
+					start: 1.48,
+					end: 2.14,
+					text: byosanPanel.bullets[2] ?? "恐怖後の反発",
+				},
+				{
+					start: 2.14,
+					end: 3.1,
+					text: `${byosanPanel.leftValue} → ${byosanPanel.rightValue}`,
+				},
+			]
+		: openingCues.map((text, index) => ({
+				start: 0.1 + index * 1.2,
+				end: 0.1 + (index + 1) * 1.2,
+				text,
+			}));
+	const captionOffset = byosanPanel ? 3.1 : openingEnd;
+	const captionRows = [
+		...intro,
+		...cues.map((cue) => ({
+			start: cue.start + captionOffset,
+			end: Math.min(durationSeconds, cue.end + captionOffset),
+			text: cue.text,
+		})),
+	].filter((cue) => cue.start < durationSeconds - 0.35);
+	const lrcPath = path.join(outputDir, "short.lrc");
+	const lrcRows: string[] = [];
+	for (let index = 0; index < captionRows.length; index += 1) {
+		const cue = captionRows[index];
+		if (!cue) throw new Error("SHORT_CAPTION_ROW_MISSING");
+		const nextStart = Math.min(
+			captionRows[index + 1]?.start ?? durationSeconds,
+			durationSeconds,
+		);
+		const visibleEnd = Math.min(
+			cue.end,
+			cue.start + 1.95,
+			durationSeconds - 0.05,
+		);
+		lrcRows.push(
+			`${lrcTimestamp(cue.start)}${wrapCaption(cue.text).replace(/\n/g, " ")}`,
+		);
+		const gap = nextStart - visibleEnd;
+		if (gap > 0.04)
+			lrcRows.push(`${lrcTimestamp(visibleEnd)}[間奏 ${gap.toFixed(2)}s]`);
+	}
+	fs.writeFileSync(lrcPath, `${lrcRows.join("\n")}\n`);
+	const captionBounds = { x: 80, y: 800, width: 812, height: 220 };
+	let templateAudit: JsonRecord = {};
 	try {
+		const jizuraVideo = path.join(outputDir, "short.jizura.mp4");
+		const seed = Number.parseInt(
+			createHash("sha256").update(input.runId).digest("hex").slice(0, 8),
+			16,
+		);
+		run("uv", [
+			"run",
+			"--offline",
+			"--group",
+			"pv",
+			"python",
+			"scripts/shorts_jizura.py",
+			sourceVideo,
+			lrcPath,
+			jizuraVideo,
+			domain,
+			visualTopic,
+			artist,
+			String(seed),
+		]);
+		const jizuraAudit = record(jizuraVideo.replace(/\.mp4$/i, ".jizura.json"));
+		templateAudit =
+			(jizuraAudit.template_verification as JsonRecord | undefined) ?? {};
+		const safeZone = (jizuraAudit.safe_zone as JsonRecord | undefined) ?? {};
+		const verifiedBounds = [
+			templateAudit.text_bounds,
+			templateAudit.banner_bounds,
+		].filter((value): value is JsonRecord =>
+			Boolean(value && typeof value === "object"),
+		);
+		if (
+			jizuraAudit.tool !== "jizura" ||
+			Number(templateAudit.caption_count) < 1 ||
+			Number(templateAudit.max_phrase_seconds) > 2.05 ||
+			safeZone.left !== SHORT_SAFE_ZONE.left ||
+			safeZone.right !== SHORT_SAFE_ZONE.right ||
+			safeZone.top !== SHORT_SAFE_ZONE.top ||
+			safeZone.bottom !== SHORT_SAFE_ZONE.bottom ||
+			verifiedBounds.length !== 2 ||
+			verifiedBounds.some(
+				(rect) =>
+					Number(rect.x) < SHORT_SAFE_ZONE.left ||
+					Number(rect.y) < SHORT_SAFE_ZONE.top ||
+					Number(rect.x) + Number(rect.width) > SHORT_SAFE_ZONE.right ||
+					Number(rect.y) + Number(rect.height) > SHORT_SAFE_ZONE.bottom,
+			)
+		) {
+			throw new Error(
+				"JIZURA native Short render failed its measured safe-zone/timing contract",
+			);
+		}
 		run("ffmpeg", [
 			"-y",
 			"-loglevel",
 			"error",
-			"-ss",
-			"0",
+			"-i",
+			jizuraVideo,
 			"-i",
 			sourceVideo,
 			"-t",
 			String(durationSeconds),
-			"-filter_complex",
-			filter,
 			"-map",
-			"[outv]",
+			"0:v:0",
 			"-map",
-			"0:a?",
+			"1:a:0",
 			"-c:v",
-			"libx264",
-			"-preset",
-			"veryfast",
-			"-crf",
-			"23",
-			"-pix_fmt",
-			"yuv420p",
+			"copy",
 			"-c:a",
 			"aac",
 			"-b:a",
 			"192k",
+			"-af",
+			"loudnorm=I=-14:TP=-2:LRA=11",
 			"-movflags",
 			"+faststart",
 			partial,
@@ -372,12 +646,31 @@ export async function generateVerticalShort(input: {
 			width: 1080,
 			height: 1920,
 			caption_hook: hook,
-			caption_layout: hookLayout,
+			caption_layout: {
+				...hookLayout,
+				lines: captionRows.flatMap((cue) => wrapCaption(cue.text).split("\n")),
+				text_bounds: captionBounds,
+				additional_bounds: [{ x: 80, y: 232, width: 812, height: 116 }],
+			},
 			layout_contract: {
-				source_frame: "fully-contained-in-760x428",
-				source_viewport: SHORT_SOURCE_VIEWPORT,
+				visual_mode: "jizura_native_1080x1920_full_canvas",
+				active_background: "jizura_animated_scene",
+				visual_renderer: "JIZURA",
+				timed_caption_source: path.basename(
+					[
+						"subtitles.ass",
+						"video.lrc",
+						"captions.lrc",
+						"song.lrc",
+						"lyrics.lrc",
+					]
+						.map((name) => path.join(input.runDir, name))
+						.find((file) => fs.existsSync(file)) ?? "",
+				),
 				safe_zone: SHORT_SAFE_ZONE,
 				text_layout_verified: true,
+				caption_count: Number(templateAudit.caption_count),
+				max_phrase_seconds: Number(templateAudit.max_phrase_seconds),
 			},
 			metadata: shortMetadata,
 			generated_at: new Date().toISOString(),
