@@ -41,7 +41,7 @@ Keep each product's config, media, credentials, receipts, and publication state 
 - Missing credentials (for example `config/.env.yawa`) stop the run and are reported as blocked; agents do not create or fetch them.
 - Publication is VERIFIED only after remote receipt and read-back.
 - Each run's `publish/state.json` is the canonical publication state; checkpoints and other records do not duplicate the publication result.
-- Every verified YouTube publication shares its direct URL through `DISCORD_WEBHOOK_URL` and confirms the Discord message by read-back. This URL delivery bypasses general notification quotas; YouTube publication is blocked before upload when the webhook is not configured locally in the repository root `.env`.
+- YouTube publication is verified through YouTube remote read-back and recorded in `publish/state.json` and `publish/receipt.json`. Operational failures are written to structured run evidence and service logs for the scheduled monitor; Discord is not part of the publishing or failure path.
 
 ## Autonomous operations
 

@@ -8,7 +8,6 @@ import { TrendScout } from "./domain/agents/research.js";
 import type { AgentState } from "./domain/types.js";
 import { type AssetStore, loadConfig, ROOT } from "./io/core.js";
 import { probeDurationSeconds } from "./io/utils/audio_qa.js";
-import { sendAlert } from "./io/utils/discord.js";
 import { AgentLogger } from "./io/utils/logger.js";
 import {
 	classifyFailureMessage,
@@ -192,10 +191,6 @@ export async function runHumanityObservatoryWorkflow(
 			"HUMANITY_OBSERVATORY",
 			"BLOCK",
 			"Humanity Audit Failed",
-		);
-		await sendAlert(
-			`🚨 **Humanity Audit Blocked** run \`${state.run_id}\``,
-			"audit_fail",
 		);
 		state.status = "PUBLISH_BLOCKED";
 		writeRunEvidence(store.runDir, {

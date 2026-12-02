@@ -119,7 +119,6 @@ steps:
     default_tags: ["Humanity", "Observatory", "VTuber"]
     category_id: 24
     default_visibility: "public"
-    discord_notifications: {publish_start: true}
 
 providers:
   llm:
@@ -153,15 +152,6 @@ logging:
   format: "json"
   activity_log_file: "logs/agent_activity.jsonl"
 
-news_bot:
-  token_env: "DISCORD_TOKEN"
-  command_name: "news"
-  command_description: "Generate news video"
-  starter_template: "Starting generation for: {query}"
-  response_template: "Generating video for: {query}"
-  thread_prefix: "video-"
-  thread_message: "Progress will be posted here."
-
 automation:
   enabled: true
   venv_activate: ".venv/bin/activate"
@@ -169,7 +159,6 @@ automation:
   services:
     - {name: "aim_dashboard", command: ["aim", "up", "--host", "127.0.0.1", "--port", "43800"]}
     - {name: "voicevox", command: ["bash", "scripts/voicevox_manager.sh", "start"]}
-    - {name: "discord_news_bot", command: ["bun", "src/agents/standalone/discord_bot.ts"]}
   schedules:
     - {name: "workflow_daily_0700_systemd", command: ["# Managed by systemd timer"], cron: "0 7 * * *"}
     - {name: "trend_workflow_hourly", command: ["npx", "tsx", "src/index.ts"], args: ["--trend-mode"], cron: "0 * * * *"}

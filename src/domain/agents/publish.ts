@@ -3,11 +3,6 @@ import fs from "fs-extra";
 import { google } from "googleapis";
 import { TwitterApi } from "twitter-api-v2";
 import { type AssetStore, BaseAgent, ROOT, RunStage } from "../../io/core.js";
-import {
-	assertPublishedUrlSharingConfigured,
-	sendAlert,
-	sendPublishedUrlNotice,
-} from "../../io/utils/discord.js";
 import { ensureYouTubeVideoVisibility } from "../../io/utils/youtube_visibility.js";
 import {
 	asDancerPublicationState,
@@ -29,43 +24,6 @@ import {
 	createYouTubeOAuthClient,
 	getYouTubeProfile,
 } from "../youtube_profiles.js";
-
-type DiscordNotifications = NonNullable<
-	AppConfig["steps"]["youtube"]
->["discord_notifications"];
-
-type PublishNotice = {
-	runId: string;
-	title: string;
-	channelTitle?: string;
-	videoId?: string;
-};
-
-export async function notifyPublishEvent(
-	settings: DiscordNotifications,
-	event: "start" | "complete",
-	notice: PublishNotice,
-	send: typeof sendAlert = sendAlert,
-): Promise<string | undefined> {
-	if (event === "start") {
-		if (!settings.publish_start) return undefined;
-		await send("Publish started on YouTube", "publish_start", {
-			title: notice.title,
-			runId: notice.runId,
-			state: "PUBLISH_STARTED",
-		});
-		return undefined;
-	}
-	if (!notice.videoId) {
-		throw new Error("Published YouTube video is missing its verified video ID");
-	}
-	return await sendPublishedUrlNotice({
-		title: notice.title,
-		channelTitle: notice.channelTitle,
-		videoId: notice.videoId,
-		runId: notice.runId,
-	});
-}
 
 function availablePublicContentText(
 	runDir: string,
@@ -127,7 +85,6 @@ export class PublishAgent extends BaseAgent {
 			validateCredentials(enabledProviders);
 		}
 		if (enabledProviders.youtube) {
-			assertPublishedUrlSharingConfigured();
 			const profileName = process.env.YOUTUBE_CHANNEL_PROFILE?.trim();
 			if (!profileName) {
 				throw new Error(
@@ -152,62 +109,20 @@ export class PublishAgent extends BaseAgent {
 		const results: PublishResults = {};
 		const ytStep = this.config.steps.youtube;
 		if (ytStep?.enabled) {
-			const notice = {
-				runId: state.run_id,
-				title: state.metadata?.title || "N/A",
-			};
-			await notifyPublishEvent(ytStep.discord_notifications, "start", notice);
 			results.youtube = await this.uploadToYouTube(state, this.config, {
 				publishVideoPath,
 			});
 			if (results.youtube?.status === "uploaded") {
-				const videoId = results.youtube.video_id;
-				if (!videoId) {
+				if (!results.youtube.video_id) {
 					throw new Error(
 						"Published YouTube video is missing its verified video ID",
 					);
 				}
-				const receiptPath = path.join(
-					this.store.runDir,
-					"publish",
-					"receipt.json",
-				);
-				const previousReceipt = fs.existsSync(receiptPath)
-					? (fs.readJsonSync(receiptPath) as {
-							youtube?: {
-								video_id?: string;
-								discord_url_message_id?: string;
-							};
-						})
-					: undefined;
-				const previousYoutubeReceipt = previousReceipt?.youtube;
-				const previousMessageId =
-					previousYoutubeReceipt?.video_id === videoId
-						? previousYoutubeReceipt?.discord_url_message_id
-						: undefined;
-				results.youtube.discord_url_message_id =
-					previousMessageId ||
-					(await notifyPublishEvent(ytStep.discord_notifications, "complete", {
-						...notice,
-						channelTitle: results.youtube.channel_title,
-						videoId,
-					}));
 			}
 		}
 		const twStep = this.config.steps.twitter;
 		if (twStep?.enabled) {
 			results.twitter = await this.postToTwitter(state, this.config);
-			if (results.twitter?.status === "posted") {
-				await sendAlert(
-					"🐦 **Successfully Posted** to Twitter (X)!",
-					"publish",
-					{
-						tweetId: results.twitter.tweet_id || "N/A",
-						title: state.metadata?.title || "N/A",
-						runId: state.run_id,
-					},
-				);
-			}
 		}
 		this.logOutput(results);
 		if (Object.keys(results).length > 0) {

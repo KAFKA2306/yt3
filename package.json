@@ -41,7 +41,6 @@
 		"@langchain/google-genai": "^2.3.4",
 		"@remotion/bundler": "4.0.539",
 		"@remotion/renderer": "4.0.539",
-		"discord.js": "^14.27.0",
 		"dotenv": "^18.0.9",
 		"echarts": "6.1.0",
 		"googleapis": "^188.0.0",
