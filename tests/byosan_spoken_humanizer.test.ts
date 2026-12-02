@@ -1,5 +1,8 @@
 import { describe, expect, test } from "bun:test";
-import { assertDistinctDatesStayDistinct } from "../src/domain/byosan/spoken_humanizer.js";
+import {
+	assertDistinctDatesStayDistinct,
+	assertSpeakableLines,
+} from "../src/domain/byosan/spoken_humanizer.js";
 
 describe("Byosan humanizer date preservation", () => {
 	const claims = [
@@ -35,5 +38,18 @@ describe("Byosan humanizer date preservation", () => {
 				"日付が二つある。",
 			),
 		).toThrow("BYOSAN_HUMANIZER_DROPPED_NARRATIVE_INTERVAL");
+	});
+});
+
+describe("Byosan humanizer factual qualification", () => {
+	test("allows a concise, story-relevant statement that a signal does not guarantee a bottom", () => {
+		expect(() =>
+			assertSpeakableLines([
+				{
+					index: 3,
+					text: "恐怖の急上昇は底値の保証ではなく、売りが極端になった局面を示す逆張りの手掛かりとして回収する。",
+				},
+			]),
+		).not.toThrow();
 	});
 });
