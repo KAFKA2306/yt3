@@ -21,10 +21,12 @@ Keep each product's config, media, credentials, receipts, and publication state 
 - `task publish PROFILE=<profile> -- <run-id>`
 - `task yawa:daily DATE=YYYY-MM-DD`, `task yawa:metadata RUN=<run-id>`, `task yawa:playlists:sync [-- --apply|--verify-only]`
 - `task humanity:music-daily DATE=YYYY-MM-DD`
+- `task humanity:compilation:publish -- --use-case=<use-case> --date=YYYY-MM-DD [--count=3] [--mood=<mood>]`
 
 ## Publication
 
 - Publication is an irreversible external side effect. Use only `task publish PROFILE=<profile> -- <run-id>` or the product's daily entry, and only when `publish_approved` is enabled in `config/domains/`.
+- Owner standing instruction (2026-12-02): 基本的に原則、公開を必ずする。YouTube上の成果のみを正とする。 Passing daily episodes, Shorts, and compilations are published to YouTube by default; local files and `PREPARED_NOT_PUBLISHED` are not completed delivery. Prepare-only and dry-run paths require an explicit opt-in such as `--prepare-only` or `--dry-run` (CI mocks are exempt).
 - Owner instruction 2026-11-08: there is no release gate. The product release gate (`task release:check`, `product_release_gate.ts`) and the factual-integrity attestation gate (`steps.youtube.require_factual_integrity`) were removed. `task publish` still checks that the run bucket matches the profile and that no unresolved remote upload intent exists, and publication is VERIFIED only after read-back. Number, source, and rights correctness of a video is the responsibility of whoever produces it.
 - Byosan daily CI synchronization, feature/production/authenticity/canonical audits, and daily audit reporting are not publication prerequisites. They record diagnostics and must not change the daily publisher's exit status based on findings. Repository CI remains separate from the scheduled publish path.
 - A byosan run is ready when preparation prints `PUBLISH_READY_RUN=<run-id>` and `PUBLISH_COMMAND=...`. Record the run id and command in the governing Issue.

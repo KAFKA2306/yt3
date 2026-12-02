@@ -66,3 +66,7 @@ generated:
 - **収益化マイルストーン**: YouTube パートナープログラム本収益化（登録者1,000人・直近365日の長尺再生4,000時間）と全動画の広告適合（緑アイコン）維持。
 - **先行 KPI**: サムネイル CTR、平均視聴時間・完聴率、リピート視聴者数、キャラクター別登録増・高評価率。再生リストはリスト別の開始、視聴時間、保存、話数順の継続を測る。現行の `mart_channel_growth_kpi` はチャンネル単位の集計で、リスト別の実績は未確認として扱う。測定を接続するまではリストの改善効果を断言しない。指標の定義と算出正本は [Star Schema & dbt Standard](../standard/star-schema-standard.md) および `analytics/models/marts/mart_channel_growth_kpi.sql` に置く。
 - **データ還流**: `task analytics:refresh` と `task analytics:build` で更新した実績と実聴取の感想を突き合わせ、伸びたキャスト・関係性・ジャンルへ配分を最適化する。
+
+## 7. 公開の原則
+
+オーナー指示（2026-12-02）: 基本的に原則、公開を必ずする。成果の確認場所はYouTubeのみとする。品質と権利の条件を満たした日次本編とShortsは、ローカル準備や `PREPARED_NOT_PUBLISHED` のまま完了扱いにせず、YouTubeへ公開して読み戻し確認する。準備のみ・dry-runは明示的に opt-in された場合に限る。

@@ -62,9 +62,13 @@ tasks:
           bun src/scripts/humanity_music.ts youtube-playlist {{.DATE}} {{.SLOT}}
         fi
 
-  humanity:compilation:prepare:
-    desc: "Prepare a deterministic, non-publishing FFmpeg compilation from verified Humanity tracks (CLI_ARGS: --use-case=q1_action_boost|q2_focus_boost|q3_daily_flow|q4_night_reset --date=YYYY-MM-DD [--count=3] [--mood=calm] [--out=/path])"
+  humanity:compilation:prepare-only:
+    desc: "Explicitly prepare a non-publishing Humanity compilation (CLI_ARGS: --use-case=q1_action_boost|q2_focus_boost|q3_daily_flow|q4_night_reset --date=YYYY-MM-DD [--count=3] [--mood=calm] [--out=/path])"
     cmds: ["bun src/scripts/humanity_compilation.ts {{.CLI_ARGS}}"]
+
+  humanity:compilation:publish:
+    desc: "Prepare, publish publicly, verify, and record a Humanity compilation (CLI_ARGS: --use-case=q1_action_boost|q2_focus_boost|q3_daily_flow|q4_night_reset --date=YYYY-MM-DD [--count=3] [--mood=calm])"
+    cmds: ["bun src/scripts/humanity_compilation_publish.ts {{.CLI_ARGS}}"]
 
   humanity:bpm:
     desc: "Measure BPM and rhythm characteristics; playlist fit is decided separately (0 tokens)"
