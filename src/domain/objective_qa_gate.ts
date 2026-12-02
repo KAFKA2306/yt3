@@ -14,6 +14,12 @@ export type ObjectiveQaInput = {
 	short?: boolean;
 	captionLayout?: {
 		text_bounds?: { x: number; y: number; width: number; height: number };
+		additional_bounds?: Array<{
+			x: number;
+			y: number;
+			width: number;
+			height: number;
+		}>;
 		layout_contract?: { text_layout_verified?: boolean };
 	};
 };
@@ -29,6 +35,7 @@ export type ObjectiveQaMetrics = {
 	longestSilenceInFirstTenSeconds: number;
 	longestMidSilenceSeconds: number;
 	longestFreezeSeconds: number;
+	canvasUtilizationRatio?: number;
 };
 
 export type ObjectiveQaIssue = { code: string; message: string };
@@ -56,7 +63,12 @@ export function evaluateObjectiveQaMetrics(
 		input.metadata.title,
 		input.metadata.description ?? "",
 		...(input.metadata.tags ?? []),
-	].join("\n");
+	]
+		.join("\n")
+		.replace(
+			/https?:\/\/(?:www\.)?youtube\.com\/watch\?v=[A-Za-z0-9_-]{11}/gi,
+			"https://www.youtube.com/watch?v=PUBLICVIDEOLINK",
+		);
 	if (INTERNAL_TOKEN.test(publicText))
 		issues.push({
 			code: "metadata_internal_token",
@@ -106,10 +118,10 @@ export function evaluateObjectiveQaMetrics(
 			code: "audio_too_loud",
 			message: `Integrated loudness ${metrics.lufs.toFixed(1)} LUFS exceeds -6 LUFS.`,
 		});
-	if (metrics.truePeakDbtp > -0.5)
+	if (metrics.truePeakDbtp > -1.0)
 		issues.push({
 			code: "true_peak",
-			message: `True peak ${metrics.truePeakDbtp.toFixed(2)} dBTP exceeds -0.5 dBTP.`,
+			message: `True peak ${metrics.truePeakDbtp.toFixed(2)} dBTP exceeds the -1.0 dBTP delivery target.`,
 		});
 	if (metrics.initialSilenceSeconds >= 2.5)
 		issues.push({
@@ -147,6 +159,18 @@ export function evaluateObjectiveQaMetrics(
 				"Byosan title must combine a concrete number with a clear question, contrast, reversal, or counter-signal.",
 		});
 	if (input.short) {
+		if (metrics.canvasUtilizationRatio === undefined) {
+			issues.push({
+				code: "short_canvas_unverified",
+				message:
+					"Short canvas utilization was not measured from sampled video frames.",
+			});
+		} else if (metrics.canvasUtilizationRatio < 0.95) {
+			issues.push({
+				code: "short_letterbox_or_low_fill",
+				message: `Only ${(metrics.canvasUtilizationRatio * 100).toFixed(1)}% of sampled canvas pixels are filled; native vertical video must exceed 95% to reject inset/letterboxed renders.`,
+			});
+		}
 		const bounds = input.captionLayout?.text_bounds;
 		if (
 			!bounds ||
@@ -157,10 +181,13 @@ export function evaluateObjectiveQaMetrics(
 				message: "Short caption bounds lack a verified layout contract.",
 			});
 		} else if (
-			bounds.x < 64 ||
-			bounds.y < 220 ||
-			bounds.x + bounds.width > 910 ||
-			bounds.y + bounds.height > 1480
+			[bounds, ...(input.captionLayout.additional_bounds ?? [])].some(
+				(rect) =>
+					rect.x < 64 ||
+					rect.y < 220 ||
+					rect.x + rect.width > 910 ||
+					rect.y + rect.height > 1480,
+			)
 		) {
 			issues.push({
 				code: "short_safe_zone",
@@ -222,7 +249,59 @@ function probe(path: string): {
 	};
 }
 
-function readMediaMetrics(path: string) {
+function readShortCanvasUtilization(path: string): number {
+	const result = spawnSync(
+		"ffmpeg",
+		[
+			"-v",
+			"error",
+			"-i",
+			path,
+			"-vf",
+			"fps=1,scale=54:96:flags=area,format=rgb24",
+			"-an",
+			"-f",
+			"rawvideo",
+			"-pix_fmt",
+			"rgb24",
+			"pipe:1",
+		],
+		{ maxBuffer: 32 * 1024 * 1024 },
+	);
+	if (result.error) throw result.error;
+	if (result.status !== 0)
+		throw new Error(
+			`Short canvas sampling failed: ${(result.stderr ?? Buffer.alloc(0)).toString().slice(-1200)}`,
+		);
+	const pixelCount = 54 * 96;
+	const frameSize = pixelCount * 3;
+	const frameCount = Math.floor(result.stdout.length / frameSize);
+	if (frameCount < 4 || result.stdout.length % frameSize !== 0)
+		throw new Error(
+			"Short canvas sampling returned too few or malformed frames.",
+		);
+	let filledPixels = 0;
+	let sampledPixels = 0;
+	for (let frame = 0; frame < frameCount; frame += 1) {
+		const offset = frame * frameSize;
+		for (let pixel = 0; pixel < pixelCount; pixel += 1) {
+			const rgb = offset + pixel * 3;
+			const red = result.stdout[rgb];
+			const green = result.stdout[rgb + 1];
+			const blue = result.stdout[rgb + 2];
+			if (red === undefined || green === undefined || blue === undefined) {
+				throw new Error(
+					"Short canvas sampling returned an incomplete RGB frame.",
+				);
+			}
+			if (Math.max(red, green, blue) >= 12) filledPixels += 1;
+			sampledPixels += 1;
+		}
+	}
+	return filledPixels / sampledPixels;
+}
+
+function readMediaMetrics(path: string, short = false) {
 	const media = probe(path);
 	if (!media.hasAudio) throw new Error("Media has no audio stream.");
 	const audioLog = run("ffmpeg", [
@@ -329,6 +408,9 @@ function readMediaMetrics(path: string) {
 		longestSilenceInFirstTenSeconds,
 		longestMidSilenceSeconds,
 		longestFreezeSeconds: Math.max(0, ...freezes),
+		...(short
+			? { canvasUtilizationRatio: readShortCanvasUtilization(path) }
+			: {}),
 	} satisfies ObjectiveQaMetrics;
 }
 
@@ -337,7 +419,7 @@ export function auditObjectiveMediaPublication(
 ): ObjectiveQaAudit {
 	if (!fs.existsSync(input.videoPath))
 		throw new Error(`Objective QA media is missing: ${input.videoPath}`);
-	const metrics = readMediaMetrics(input.videoPath);
+	const metrics = readMediaMetrics(input.videoPath, input.short === true);
 	const issues = evaluateObjectiveQaMetrics(input, metrics);
 	return {
 		status: issues.length ? "BLOCKED" : "PASS",

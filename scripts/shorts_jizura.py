@@ -1,0 +1,326 @@
+"""Render a vertical Short inside the pinned JIZURA renderer."""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import subprocess
+import sys
+import tempfile
+import time
+from pathlib import Path
+
+from playwright.sync_api import sync_playwright
+
+ROOT = Path(__file__).resolve().parent.parent
+JIZURA_HTML = ROOT / "vendor" / "jizura" / "index.html"
+JIZURA_VERSION = ROOT / "vendor" / "jizura" / "VERSION"
+CHROME = Path("/usr/bin/google-chrome")
+
+THEMES = {
+    "byosan_money": {
+        "style": "hud",
+        "title": "秒算マネー",
+        "scheme": {
+            "bg": "#0A1830", "fg": "#FFF9E8", "sub": "#AEC0D3",
+            "accent": "#FFD36A", "accent2": "#71C5E8", "ink": "#FFF9E8",
+            "dim": "#122541", "ghostA": "#FFD36A", "ghostB": "#71C5E8",
+        },
+        "fx": {"motion": 0.34, "glitch": 0, "chroma": 0.02, "decor": 0.34,
+               "density": 0.34, "texture": 0.12, "flash": False, "onTwos": False,
+               "koma": 0, "hud": "on", "bgSwitch": 0.08, "hideNo": True, "hideTime": True},
+    },
+    "humanity_observatory": {
+        "style": "paper",
+        "title": "雨晴はうの人類観測所",
+        "scheme": {
+            "bg": "#172847", "fg": "#FFFDF8", "sub": "#D7E2F2",
+            "accent": "#F4B7C1", "accent2": "#9EC8F1", "ink": "#FFFDF8",
+            "dim": "#243956", "ghostA": "#F4B7C1", "ghostB": "#9EC8F1",
+        },
+        "fx": {"motion": 0.30, "glitch": 0, "chroma": 0.02, "decor": 0.18,
+               "density": 0.24, "texture": 0.24, "flash": False, "onTwos": False,
+               "koma": 0, "hud": "off", "bgSwitch": 0.12, "hideNo": True, "hideTime": True},
+    },
+    "yawa_archive": {
+        "style": "noir",
+        "title": "夜話アーカイブ",
+        "scheme": {
+            "bg": "#171A20", "fg": "#F4EBDD", "sub": "#D2C4B4",
+            "accent": "#D9A875", "accent2": "#A8B7B8", "ink": "#F4EBDD",
+            "dim": "#242932", "ghostA": "#D9A875", "ghostB": "#A8B7B8",
+        },
+        "fx": {"motion": 0.22, "glitch": 0, "chroma": 0, "decor": 0.12,
+               "density": 0.18, "texture": 0.18, "flash": False, "onTwos": False,
+               "koma": 0, "hud": "off", "bgSwitch": 0.1, "hideNo": True, "hideTime": True},
+    },
+}
+
+SHORT_SAFE_ZONE = {"left": 64, "right": 910, "top": 220, "bottom": 1480}
+SHORT_BANNER_BOUNDS = {"x": 80, "y": 232, "width": 812, "height": 116}
+SHORT_CAPTION_BOUNDS = {"x": 80, "y": 800, "width": 812, "height": 220}
+
+
+def install_short_template(page, topic: str, domain: str) -> None:
+    """Register JIZURA-native short layouts and a persistent safe-zone banner."""
+    page.evaluate(
+        """({topic,domain}) => {
+            const safe = {left:64,right:910,top:220,bottom:1480};
+            const banner = {x:80,y:232,w:812,h:116};
+            const captionCenter = (safe.left + safe.right) / 2;
+            const fontOf = st => st.fonts.display?.[0] || st.fonts.body?.[0] || st.fonts.serif?.[0];
+            J.LAYOUTS.shortCaption = {
+                name: 'Native Short Caption',
+                fits: n => n >= 1 && n <= 14,
+                plan: (rng, cut, st) => ({font:fontOf(st)}),
+                render(env) {
+                    const {W,H,sc}=env, text=String(env.cut.text||'').replace(/\\s+/g,' ').trim();
+                    const count=[...text].length;
+                    if (!count || count > 14) throw new Error('Short caption must contain 1..14 characters');
+                    const size=Math.min(78, 800 / Math.max(1,count));
+                    const metric=/(?:\\d|％|%|VIX|S&P|\\b\\d)/i.test(text);
+                    const y=H*0.49;
+                    const bb=J.mainDraw(env,{text,font:env.cut.params.font,size,x:captionCenter,y,
+                        align:'center',track:0.02,color:metric?sc.accent:sc.fg,
+                        stroke:Math.max(1.5,size*0.045),strokeColor:sc.bg,shadow:{color:'rgba(0,0,0,0.65)',blur:size*0.12,dx:0,dy:size*0.035}});
+                    const u=J.E.outExpo(J.clamp(env.lt/0.22))*(1-J.E.inCubic(env.pOut));
+                    if (u>0) {
+                        env.line([[captionCenter-210,H*0.56],[captionCenter-210+420*u,H*0.56]],sc.accent,4,0.9,false);
+                    }
+                    return bb;
+                }
+            };
+            const originalFrame=J.Renderer.prototype.frame;
+            if (!J.Renderer.prototype.__yt3NativeShortBanner) {
+                J.Renderer.prototype.frame=function(ctx,plan,t,opt={}) {
+                    originalFrame.call(this,ctx,plan,t,opt);
+                    if (plan.H <= plan.W || opt.transparent) return;
+                    const scale=opt.scale||1;
+                    ctx.save(); ctx.setTransform(scale,0,0,scale,0,0); ctx.globalAlpha=1;
+                    const accent=domain==='humanity_observatory'?'#F4B7C1':domain==='yawa_archive'?'#D9A875':'#71C5E8';
+                    ctx.globalAlpha=0.34;
+                    if(domain==='byosan_money') {
+                        ctx.strokeStyle='rgba(113,197,232,0.48)'; ctx.lineWidth=2;
+                        ctx.beginPath(); ctx.moveTo(95,725);
+                        for(let i=0;i<12;i++) {
+                            const x=110+i*72, wave=Math.sin(t*1.2+i*0.78)*11;
+                            const y=680-Math.max(0,Math.sin(i*0.43+0.3))*160+wave;
+                            if(i===0) ctx.moveTo(x,y); else ctx.lineTo(x,y);
+                        }
+                        ctx.stroke();
+                        for(let i=0;i<7;i++) {
+                            const x=145+i*112, h=58+((i*37)%100);
+                            ctx.fillStyle=i%3===1?'rgba(255,211,106,0.4)':'rgba(113,197,232,0.3)';
+                            ctx.fillRect(x,735-h,34,h);
+                            ctx.fillRect(x-4,735-h-3+Math.sin(t*1.1+i)*4,42,4);
+                        }
+                        ctx.strokeStyle='rgba(255,211,106,0.3)'; ctx.lineWidth=1;
+                        ctx.beginPath(); ctx.moveTo(90,1128); ctx.lineTo(898,1128); ctx.stroke();
+                        for(let i=0;i<8;i++) {
+                            const x=115+i*108, h=48+((i*29)%90);
+                            ctx.fillStyle='rgba(255,211,106,0.16)'; ctx.fillRect(x,1280-h,46,h);
+                            ctx.fillStyle='rgba(113,197,232,0.3)'; ctx.fillRect(x,1278-h+Math.sin(t*1.7+i)*5,46,4);
+                        }
+                    } else {
+                        ctx.strokeStyle=accent; ctx.lineWidth=2;
+                        for(let i=0;i<5;i++) {
+                            const y=520+i*135+Math.sin(t*0.8+i)*12;
+                            ctx.globalAlpha=0.12+(i%2)*0.04;
+                            ctx.beginPath(); ctx.ellipse(487,y,255+i*28,35+i*10,Math.sin(t*0.25+i)*0.08,0,Math.PI*2); ctx.stroke();
+                        }
+                        for(let i=0;i<22;i++) {
+                            const x=86+((i*167+Math.sin(t*0.35+i)*16)%810);
+                            const y=420+((i*97+Math.sin(t*0.45+i)*20)%1000);
+                            ctx.globalAlpha=0.13+0.08*Math.sin(t*1.1+i);
+                            ctx.fillStyle=accent; ctx.beginPath(); ctx.arc(x,y,2+(i%3),0,Math.PI*2); ctx.fill();
+                        }
+                    }
+                    ctx.globalAlpha=1;
+                    const x=banner.x,y=banner.y,w=banner.w,h=banner.h;
+                    const shimmer=0.035*Math.sin(t*1.8);
+                    ctx.fillStyle='rgba(5,15,31,0.94)'; ctx.beginPath(); ctx.roundRect(x,y,w,h,20); ctx.fill();
+                    ctx.strokeStyle='rgba(255,255,255,0.22)'; ctx.lineWidth=2; ctx.stroke();
+                    ctx.fillStyle='#FFD36A'; ctx.fillRect(x,y,10,h);
+                    ctx.fillStyle='rgba(255,211,106,'+(0.32+shimmer)+')'; ctx.fillRect(x+18,y+18,5,h-36);
+                    ctx.font='700 43px sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
+                    ctx.lineJoin='round'; ctx.lineWidth=5; ctx.strokeStyle='rgba(5,15,31,0.95)';
+                    ctx.strokeText(topic,captionCenter,y+h/2,790);
+                    ctx.fillStyle='#FFF9E8'; ctx.fillText(topic,captionCenter,y+h/2,790);
+                    ctx.restore();
+                };
+                J.Renderer.prototype.__yt3NativeShortBanner=true;
+            }
+        }""",
+        {"topic": topic, "domain": domain},
+    )
+
+
+def sha256(file: Path) -> str:
+    digest = hashlib.sha256()
+    with file.open("rb") as handle:
+        for chunk in iter(lambda: handle.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest()
+
+
+def import_project(page, project: dict) -> None:
+    with tempfile.TemporaryDirectory(prefix="yt3-short-jizura-") as directory:
+        file = Path(directory) / "project.json"
+        file.write_text(json.dumps(project, ensure_ascii=False), encoding="utf-8")
+        page.set_input_files("#fileProject", str(file))
+
+
+def render(source_video: Path, lrc: Path, output: Path, domain: str,
+           topic: str, artist: str, seed: int) -> None:
+    if domain not in THEMES:
+        raise ValueError(f"unsupported Shorts domain: {domain}")
+    if not JIZURA_HTML.is_file() or not JIZURA_VERSION.is_file():
+        raise FileNotFoundError("Pinned local JIZURA HTML or VERSION is missing")
+    if not CHROME.is_file():
+        raise FileNotFoundError("Google Chrome is required for JIZURA rendering")
+    theme = THEMES[domain]
+    output.parent.mkdir(parents=True, exist_ok=True)
+    started = time.monotonic()
+    with tempfile.TemporaryDirectory(prefix="yt3-short-audio-") as directory:
+        audio = Path(directory) / "short.wav"
+        subprocess.run([
+            "ffmpeg", "-y", "-loglevel", "error", "-i", str(source_video),
+            "-map", "0:a:0", "-t", "60", "-ar", "48000", "-ac", "2",
+            "-c:a", "pcm_s16le", str(audio),
+        ], check=True)
+        project = {
+            "version": 1, "timingOrder": 2, "themeId": "lyricpv",
+            "title": topic, "artist": artist or theme["title"], "lyrics": "",
+            "style": theme["style"], "mood": "editorial" if domain != "yawa_archive" else "calm",
+            "extra": False, "wa": False, "horror": False, "kinetic": True,
+            "typo": True, "lang": "ja", "keyBg": "off", "unify": True,
+            "typeset": True, "seed": seed, "aspect": "9:16", "res": 1080,
+            "fps": 30, "includeAudio": False,
+            "colors": {"enabled": True, "accentOn": True, "accent": theme["scheme"]["accent"],
+                       "ghostA": theme["scheme"]["ghostA"], "ghostB": theme["scheme"]["ghostB"]},
+            "fx": theme["fx"], "timing": {"bpm": 0, "offset": 0, "snap": False,
+                                             "tail": 0.4, "lineScale": 1.2},
+            "overrides": {},
+        }
+        with sync_playwright() as playwright:
+            browser = playwright.chromium.launch(
+                executable_path=str(CHROME), headless=True, args=["--no-sandbox"]
+            )
+            try:
+                page = browser.new_page(accept_downloads=True)
+                page.goto(JIZURA_HTML.as_uri(), wait_until="load")
+                page.evaluate(
+                    """({style, scheme}) => {
+                        const pack = J.STYLES?.[style];
+                        if (!pack?.schemes?.length) throw new Error('JIZURA style pack missing');
+                        pack.schemes[0] = {...pack.schemes[0], ...scheme};
+                        if (pack.schemes[1]) pack.schemes[1] = {...pack.schemes[1], ...scheme};
+                    }""",
+                    {"style": theme["style"], "scheme": theme["scheme"]},
+                )
+                install_short_template(page, topic, domain)
+                import_project(page, project)
+                page.set_input_files("#audioFile", str(audio))
+                page.wait_for_function(
+                    "document.querySelector('#timeDur')?.textContent.trim() !== '00:00.00' "
+                    "&& !document.querySelector('#audioName')?.textContent.includes('解析中')",
+                    timeout=300_000,
+                )
+                page.set_input_files("#fileLrc", str(lrc))
+                page.wait_for_function("document.querySelectorAll('#lineList li').length > 0", timeout=30_000)
+                skip = page.locator(".tour-skip")
+                if skip.is_visible():
+                    skip.click()
+                page.click("#modeEasy")
+                saved = page.evaluate("JSON.parse(localStorage.getItem('jizura.project.v1'))")
+                lrc_lyrics = saved.get("lyrics", "")
+                saved.update({key: value for key, value in project.items() if key != "lyrics"})
+                saved["lyrics"] = lrc_lyrics
+                saved["colors"] = project["colors"]
+                saved["fx"] = project["fx"]
+                saved["title"] = ""
+                saved["artist"] = ""
+                saved["overrides"] = page.evaluate(
+                    """p => {
+                        const st=J.resolveStyle(p), parsed=J.parseLyrics(p.lyrics), count=parsed.lines.length;
+                        if (!count) throw new Error('Native Short has no timed caption lines');
+                        const overrides={};
+                        for(let i=0;i<count;i++) if(!parsed.lines[i].interlude) overrides[String(i)]={single:true,layout:'shortCaption',
+                            enter:'type',exit:'cut',hold:'still',decor:[],bg:'none',cam:'push'};
+                        const base=J.plan({...p,overrides},{duration:60});
+                        for(let i=0;i<count;i++) {
+                            if(parsed.lines[i].interlude) continue;
+                            const cut=base.cuts.find(c=>c.line===i&&c.layout==='shortCaption');
+                            if(!cut) throw new Error(`Native Short caption ${i} has no JIZURA cut`);
+                            if([...cut.text].length>14) throw new Error(`Caption exceeds 14 characters: ${cut.text}`);
+                            const params={...cut.params,font:st.fonts.display?.[0]||st.fonts.body?.[0]||st.fonts.serif?.[0]};
+                            const locked={utext:cut.utext||cut.text,layout:'shortCaption',enter:'type',exit:'cut',hold:'still',
+                                inDur:cut.inDur,outDur:cut.outDur,params,decor:[],treat:'none',treatP:{},bg:'none',bgP:{},
+                                cam:'push',camP:{},scheme:cut.scheme,seed:cut.seed,events:[]};
+                            overrides[String(i)]={lock:true,lockedSeed:overrides[String(i)].lockedSeed,lockedCuts:[locked],single:true,
+                                layout:'shortCaption',decor:[],bg:'none',cam:'push'};
+                        }
+                        return overrides;
+                    }""",
+                    saved,
+                )
+                import_project(page, saved)
+                page.wait_for_function(
+                    "p => JSON.parse(localStorage.getItem('jizura.project.v1')||'null')?.aspect === p.aspect",
+                    arg={"aspect": "9:16"}, timeout=30_000,
+                )
+                page.evaluate("""() => {
+                    const audio = document.querySelector('#outAudio');
+                    if (audio && audio.checked) audio.click();
+                    document.querySelector('#outAspect').value = '9:16';
+                    document.querySelector('#outRes').value = '1080';
+                    document.querySelector('#outFps').value = '30';
+                }""")
+                with page.expect_download(timeout=1_800_000) as download:
+                    page.click("#eMP4")
+                download.value.save_as(str(output))
+                saved = page.evaluate("JSON.parse(localStorage.getItem('jizura.project.v1'))")
+                plan_audit = page.evaluate(
+                    """() => {
+                        const project=JSON.parse(localStorage.getItem('jizura.project.v1')||'null');
+                        const plan=J.plan(project,{duration:60});
+                        const cuts=plan.cuts.filter(c=>c.line>=0&&c.layout==='shortCaption');
+                        if(!cuts.length) throw new Error('Short JIZURA plan has no caption cuts');
+                        if(cuts.some(c=>[...c.text].length>14||c.start<0||c.end<=c.start)) throw new Error('Short JIZURA plan failed caption timing/length checks');
+                        return {caption_count:cuts.length,min_phrase_seconds:Math.min(...cuts.map(c=>c.dur)),
+                            max_phrase_seconds:Math.max(...cuts.map(c=>c.dur)),topic_safe_zone:{left:64,right:910,top:220,bottom:1480},
+                            text_bounds:{x:80,y:800,width:812,height:220},banner_bounds:{x:80,y:232,width:812,height:116}};
+                    }"""
+                )
+            finally:
+                browser.close()
+    project_file = output.with_suffix(".jizura.project.json")
+    project_file.write_text(json.dumps(saved, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    duration_seconds = min(60, float(subprocess.run([
+        "ffprobe", "-v", "error", "-show_entries", "format=duration",
+        "-of", "default=noprint_wrappers=1:nokey=1", str(output),
+    ], check=True, capture_output=True, text=True).stdout.strip()))
+    record = {
+        "tool": "jizura", "jizura_version": JIZURA_VERSION.read_text().strip(),
+        "jizura_sha256": sha256(JIZURA_HTML), "renderer_sha256": sha256(Path(__file__)),
+        "project_sha256": sha256(project_file), "video_sha256": sha256(output),
+        "domain": domain, "aspect": saved.get("aspect"), "width": 1080, "height": 1920,
+        "duration_seconds": duration_seconds, "seed": saved.get("seed"),
+        "visual_template": "native_vertical_kinetic_short", "elapsed_seconds": round(time.monotonic() - started, 2),
+        "template_verification": plan_audit,
+        "safe_zone": SHORT_SAFE_ZONE,
+        "banner_bounds": SHORT_BANNER_BOUNDS,
+        "caption_bounds": SHORT_CAPTION_BOUNDS,
+    }
+    record_file = output.with_suffix(".jizura.json")
+    record_file.write_text(json.dumps(record, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+
+
+if __name__ == "__main__":
+    if len(sys.argv) != 8:
+        raise SystemExit("usage: shorts_jizura.py SOURCE.mp4 CAPTIONS.lrc OUTPUT.mp4 DOMAIN TOPIC ARTIST SEED")
+    try:
+        render(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4],
+               sys.argv[5], sys.argv[6], int(sys.argv[7]))
+    except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
+        raise SystemExit(f"SHORTS_JIZURA_RENDER_FAILED: {error}") from error

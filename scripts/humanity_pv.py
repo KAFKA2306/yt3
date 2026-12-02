@@ -197,8 +197,8 @@ def export(
     plan_started = time.monotonic()
     project = {
         "version": 1,
-        "title": "",
-        "artist": "",
+        "title": str(visual.get("title", "雨晴はうの人類観測所")),
+        "artist": "雨晴はう",
         "lyrics": "",
         "themeId": theme,
         "style": style,
@@ -576,6 +576,8 @@ def mux_video_audio(video_input: Path, audio: Path, output: Path) -> None:
             "48000",
             "-ac",
             "2",
+            "-af",
+            "loudnorm=I=-14:TP=-3:LRA=11",
             "-shortest",
             "-movflags",
             "+faststart",
@@ -606,10 +608,11 @@ def main(audio: Path, lyrics: Path, visual_path: Path, out: Path) -> None:
         duration = probe_duration(audio)
         reusable_render = (
             previous_record.get("tool") == "jizura"
+            and previous_record.get("editor_version") == 3
             and previous_record.get("audio_sha256") == sha256(audio)
             and previous_record.get("visual_plan_sha256") == sha256(visual_path)
             and previous_record.get("lrc_sha256") == sha256(lrc)
-            and saved_project.get("title") == ""
+            and saved_project.get("title") == str(visual.get("title", "雨晴はうの人類観測所"))
             and saved_project.get("themeId") == visual["theme_id"]
             and saved_project.get("includeAudio") is False
             and lrc_matches(lrc, source_lyrics, duration)
@@ -645,6 +648,7 @@ def main(audio: Path, lyrics: Path, visual_path: Path, out: Path) -> None:
         json.dumps(
             {
                 "tool": "jizura",
+                "editor_version": 3,
                 "title": visual["title"],
                 "jizura_version": (ROOT / CFG["jizura_version"]).read_text().strip(),
                 "jizura_sha256": sha256(ROOT / CFG["jizura_html"]),

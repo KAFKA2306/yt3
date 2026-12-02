@@ -14,7 +14,7 @@ describe("daily Shorts metadata and hook", () => {
 			title: "本編のタイトル".repeat(12),
 			hook: "最初の一言です。",
 			fullVideoId: "episode-id",
-			tags: ["economy", "Shorts"],
+			tags: ["economy", "humanity_observatory", "Shorts"],
 		});
 		expect(metadata.title.length).toBeLessThanOrEqual(100);
 		expect(metadata.title.endsWith("#Shorts")).toBe(true);
@@ -22,6 +22,7 @@ describe("daily Shorts metadata and hook", () => {
 			"https://www.youtube.com/watch?v=episode-id",
 		);
 		expect(metadata.tags.filter((tag) => tag === "Shorts")).toHaveLength(1);
+		expect(metadata.tags).not.toContain("humanity_observatory");
 	});
 
 	test("uses the feature opening hook and limits captions to 32 Japanese characters", () => {
@@ -39,32 +40,38 @@ describe("daily Shorts metadata and hook", () => {
 		}
 	});
 
-	test("wraps edge-length hook text inside the horizontal safe margins", () => {
+	test("wraps edge-length hook text into 14-character lines inside the safe zone", () => {
 		const layout = layoutShortHook("あ".repeat(32));
 		expect(layout.lines.map((line) => Array.from(line).length)).toEqual([
-			18, 14,
+			14, 14, 4,
 		]);
-		expect(layout.box.x).toBeGreaterThanOrEqual(70);
-		expect(layout.box.x + layout.box.width).toBeLessThanOrEqual(940);
+		expect(layout.text_bounds.x).toBeGreaterThanOrEqual(64);
+		expect(layout.text_bounds.x + layout.text_bounds.width).toBeLessThanOrEqual(
+			910,
+		);
 	});
 
 	test("keeps the hook below the top chrome and above bottom UI overlap", () => {
 		const layout = layoutShortHook("改札の音が 背中で遠い");
-		expect(layout.box.y).toBeGreaterThanOrEqual(150);
-		expect(layout.box.y + layout.box.height).toBeLessThanOrEqual(1500);
-		expect(layout.source_viewport.x).toBeGreaterThanOrEqual(
-			layout.safe_zone.left,
-		);
+		expect(layout.text_bounds.y).toBeGreaterThanOrEqual(220);
 		expect(
-			layout.source_viewport.x + layout.source_viewport.width,
-		).toBeLessThanOrEqual(layout.safe_zone.right);
+			layout.text_bounds.y + layout.text_bounds.height,
+		).toBeLessThanOrEqual(1480);
+		expect(layout.safe_zone.left).toBe(64);
+		expect(layout.safe_zone.right).toBe(910);
 		expect(
-			layout.source_viewport.y + layout.source_viewport.height,
-		).toBeLessThanOrEqual(layout.safe_zone.bottom);
+			layout.additional_bounds.every(
+				(rect) =>
+					rect.x >= 64 &&
+					rect.y >= 220 &&
+					rect.x + rect.width <= 910 &&
+					rect.y + rect.height <= 1480,
+			),
+		).toBe(true);
 	});
 
 	test("fails closed for hook text that would need more than two wrapped lines", () => {
-		expect(() => layoutShortHook("あ".repeat(37))).toThrow(
+		expect(() => layoutShortHook("あ".repeat(43))).toThrow(
 			"SHORT_HOOK_LAYOUT_TOO_MANY_LINES",
 		);
 	});

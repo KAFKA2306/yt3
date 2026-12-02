@@ -203,6 +203,10 @@ async function main(): Promise<void> {
 	const date = args.date ?? "";
 	const count = Number(args.count ?? "3");
 	const mood = args.mood?.trim() || null;
+	const revision = args.revision?.trim() || null;
+	if (revision && !/^[a-z0-9][a-z0-9-]{0,31}$/.test(revision)) {
+		throw new Error("--revision must be a lowercase alphanumeric slug");
+	}
 	if (!USE_CASES.has(rawUseCase)) {
 		throw new Error(`--use-case must be one of ${[...USE_CASES].join(", ")}`);
 	}
@@ -258,7 +262,7 @@ async function main(): Promise<void> {
 			path.join(
 				ROOT,
 				"artifacts/humanity_compilations",
-				`${date}-${useCase}${mood ? `-${mood}` : ""}`,
+				`${date}-${useCase}${mood ? `-${mood}` : ""}${revision ? `-${revision}` : ""}`,
 			),
 	);
 	const manifestFile = path.join(outputDir, "manifest.json");
@@ -317,6 +321,7 @@ async function main(): Promise<void> {
 		.map((_, index) => `[v${index}][a${index}]`)
 		.join("");
 	filters.push(`${concatInputs}concat=n=${candidates.length}:v=1:a=1[v][a]`);
+	filters.push("[a]loudnorm=I=-14:TP=-2:LRA=11[master]");
 	const partial = path.join(stageDir, "compilation.partial.mp4");
 	const output = path.join(stageDir, "compilation.mp4");
 	try {
@@ -330,7 +335,11 @@ async function main(): Promise<void> {
 			"-map",
 			"[v]",
 			"-map",
-			"[a]",
+			"[master]",
+			"-ar",
+			"48000",
+			"-ac",
+			"2",
 			"-c:v",
 			"libx264",
 			"-preset",
@@ -385,6 +394,7 @@ async function main(): Promise<void> {
 		created_at: new Date().toISOString(),
 		use_case: useCase,
 		mood,
+		revision,
 		playlist_url: playlistUrl,
 		track_run_ids: candidates.map((track) => track.runId),
 		tracks: candidates.map((track, index) => ({

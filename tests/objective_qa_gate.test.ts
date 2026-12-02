@@ -21,6 +21,7 @@ const baseMetrics: ObjectiveQaMetrics = {
 	longestSilenceInFirstTenSeconds: 0,
 	longestMidSilenceSeconds: 0,
 	longestFreezeSeconds: 8,
+	canvasUtilizationRatio: 0.99,
 };
 
 describe("objective pre-publish QA gate", () => {
@@ -42,6 +43,33 @@ describe("objective pre-publish QA gate", () => {
 				issues.some((issue) => issue.code === "metadata_internal_token"),
 			).toBe(true);
 		}
+	});
+
+	test("allows a linked YouTube episode ID that contains an underscore", () => {
+		const issues = evaluateObjectiveQaMetrics(
+			{
+				...baseInput,
+				short: true,
+				metadata: {
+					title: "月影スキップ #Shorts",
+					description:
+						"本編はこちら：https://www.youtube.com/watch?v=k_x5yZAHP3k",
+				},
+				captionLayout: {
+					text_bounds: { x: 80, y: 800, width: 812, height: 220 },
+					additional_bounds: [{ x: 80, y: 232, width: 812, height: 116 }],
+					layout_contract: { text_layout_verified: true },
+				},
+			},
+			{
+				...baseMetrics,
+				width: 1080,
+				height: 1920,
+				duration: 60,
+				canvasUtilizationRatio: 0.99,
+			},
+		);
+		expect(issues).toEqual([]);
 	});
 
 	test("blocks robotic filler in metadata or available narration text", () => {
@@ -81,19 +109,88 @@ describe("objective pre-publish QA gate", () => {
 		);
 	});
 
+	test("enforces the -1.0 dBTP delivery target with measured margin", () => {
+		const issues = evaluateObjectiveQaMetrics(baseInput, {
+			...baseMetrics,
+			truePeakDbtp: -0.8,
+		});
+		expect(issues.some((issue) => issue.code === "true_peak")).toBe(true);
+	});
+
 	test("blocks a Short whose caption bounds overlap YouTube UI controls", () => {
 		const issues = evaluateObjectiveQaMetrics(
 			{
 				...baseInput,
 				short: true,
 				captionLayout: {
-					text_bounds: { x: 820, y: 1400, width: 130, height: 100 },
+					text_bounds: { x: 900, y: 1400, width: 20, height: 60 },
 					layout_contract: { text_layout_verified: true },
 				},
 			},
 			{ ...baseMetrics, width: 1080, height: 1920, duration: 60 },
 		);
 		expect(issues.some((issue) => issue.code === "short_safe_zone")).toBe(true);
+	});
+
+	test("blocks an inset letterbox even if its dimensions are 1080x1920", () => {
+		const issues = evaluateObjectiveQaMetrics(
+			{ ...baseInput, short: true },
+			{
+				...baseMetrics,
+				width: 1080,
+				height: 1920,
+				canvasUtilizationRatio: 0.157,
+			},
+		);
+		expect(
+			issues.some((issue) => issue.code === "short_letterbox_or_low_fill"),
+		).toBe(true);
+	});
+
+	test("accepts a full-fill native Short with measured topic and caption safe zones", () => {
+		const issues = evaluateObjectiveQaMetrics(
+			{
+				...baseInput,
+				short: true,
+				captionLayout: {
+					text_bounds: { x: 80, y: 800, width: 812, height: 220 },
+					additional_bounds: [{ x: 80, y: 232, width: 812, height: 116 }],
+					layout_contract: { text_layout_verified: true },
+				},
+			},
+			{
+				...baseMetrics,
+				width: 1080,
+				height: 1920,
+				duration: 60,
+				canvasUtilizationRatio: 0.99,
+			},
+		);
+		expect(issues).toEqual([]);
+	});
+
+	test("rejects native Short art that does not use at least 95% of the frame", () => {
+		const issues = evaluateObjectiveQaMetrics(
+			{
+				...baseInput,
+				short: true,
+				captionLayout: {
+					text_bounds: { x: 80, y: 800, width: 812, height: 220 },
+					additional_bounds: [{ x: 80, y: 232, width: 812, height: 116 }],
+					layout_contract: { text_layout_verified: true },
+				},
+			},
+			{
+				...baseMetrics,
+				width: 1080,
+				height: 1920,
+				duration: 60,
+				canvasUtilizationRatio: 0.94,
+			},
+		);
+		expect(
+			issues.some((issue) => issue.code === "short_letterbox_or_low_fill"),
+		).toBe(true);
 	});
 
 	test("fails closed if Short caption bounds are absent or unverified", () => {

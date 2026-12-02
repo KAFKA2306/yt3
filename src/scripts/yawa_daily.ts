@@ -1094,6 +1094,7 @@ function renderVideo(_draft: ScriptDraft, audio: string, dir: string): string {
 		if (fs.existsSync(record)) {
 			const provenance = fs.readJsonSync(record) as {
 				tool?: string;
+				editor_version?: number;
 				jizura_version?: string;
 				jizura_sha256?: string;
 				source_audio_sha256?: string;
@@ -1104,6 +1105,7 @@ function renderVideo(_draft: ScriptDraft, audio: string, dir: string): string {
 			};
 			if (
 				provenance.tool !== "jizura" ||
+				provenance.editor_version !== 3 ||
 				provenance.jizura_version !==
 					fs
 						.readFileSync(
@@ -1142,6 +1144,7 @@ function renderVideo(_draft: ScriptDraft, audio: string, dir: string): string {
 		throw new StepFailure("video-render", "JIZURA provenance was not recorded");
 	const provenance = fs.readJsonSync(record) as {
 		tool?: string;
+		editor_version?: number;
 		jizura_version?: string;
 		jizura_sha256?: string;
 		source_audio_sha256?: string;
@@ -1152,6 +1155,7 @@ function renderVideo(_draft: ScriptDraft, audio: string, dir: string): string {
 	};
 	if (
 		provenance.tool !== "jizura" ||
+		provenance.editor_version !== 3 ||
 		provenance.jizura_version !==
 			fs
 				.readFileSync(path.join(ROOT, "vendor", "jizura", "VERSION"), "utf-8")
