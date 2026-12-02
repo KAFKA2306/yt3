@@ -190,7 +190,7 @@ function alignStoredJizuraMarkers(
 	const authoring = fs.readJsonSync(authoringPath) as {
 		jizura_plan?: Record<string, unknown>;
 	};
-	if (!authoring.jizura_plan || authoring.jizura_plan.path !== "jizura.json") {
+	if (authoring.jizura_plan?.path !== "jizura.json") {
 		throw new Error("JIZURA marker correction lacks its authoring reference");
 	}
 	fs.writeJsonSync(
@@ -601,12 +601,14 @@ function renderJizura(
 	if (!fs.existsSync(recordPath))
 		throw new Error("JIZURA render did not write its PV record");
 	const record = fs.readJsonSync(recordPath) as {
+		editor_version?: number;
 		timings_ms?: Record<string, number>;
 	};
 	fs.writeJsonSync(
 		recordPath,
 		{
 			...record,
+			editor_version: 3,
 			timings_ms: {
 				...record.timings_ms,
 				typescript_jizura_call: Date.now() - startedAt,
@@ -638,7 +640,11 @@ async function prepare(date: string, slot?: string): Promise<void> {
 	}
 	const videoPath = path.join(dir, config.pv.file);
 	const pvRecordPath = path.join(dir, config.pv.record);
-	if (!fs.existsSync(pvRecordPath))
+	const currentPvVersion = fs.existsSync(pvRecordPath)
+		? (fs.readJsonSync(pvRecordPath) as { editor_version?: number })
+				.editor_version
+		: undefined;
+	if (currentPvVersion !== 3)
 		renderJizura(song.audio, lyricsPath, visualPlanPath, dir);
 	const videoAudio = probeAudio(videoPath);
 	const authoringPath = path.join(generationDir, "creative_authoring.json");

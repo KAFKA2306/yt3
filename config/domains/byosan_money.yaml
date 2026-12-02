@@ -354,7 +354,7 @@ feature_production:
     final_bitrate: "384k"
     narration_filter: "highpass=f=70,lowpass=f=16000,acompressor=threshold=-20dB:ratio=2:attack=8:release=110,pan=stereo|c0=c0|c1=c0"
     bed_filter: "lowpass=f=950,highpass=f=35,pan=stereo|c0=c0|c1=c0"
-    mix_filter: "amix=inputs=2:duration=first:dropout_transition=0:normalize=0,loudnorm=I=-14.5:TP=-1.0:LRA=7"
+    mix_filter: "amix=inputs=2:duration=first:dropout_transition=0:normalize=0,loudnorm=I=-14.5:TP=-2.0:LRA=7"
     bed_tones:
       - {frequency_hz: 55, amplitude: 0.006, lfo_hz: 0.10, lfo_offset: 0.72, lfo_depth: 0.28}
       - {frequency_hz: 82.41, amplitude: 0.0035, lfo_hz: 0.067, lfo_offset: 0.62, lfo_depth: 0.38}

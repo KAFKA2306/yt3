@@ -232,14 +232,14 @@ def render(audio: Path, script_path: Path, tts_dir: Path, output: Path) -> None:
         "version": 1, "timingOrder": 2, "themeId": "lyricpv", "title": "夜話アーカイブ",
         "artist": "夜話アーカイブ", "lyrics": lrc.read_text(encoding="utf-8"),
         "style": "noir", "mood": "calm",
-        "extra": False, "wa": False, "horror": False, "typo": True, "kinetic": False,
+        "extra": False, "wa": False, "horror": False, "typo": True, "kinetic": True,
         "lang": "ja", "keyBg": "off", "unify": False, "typeset": True,
         "seed": seed, "aspect": "16:9", "res": 1080, "fps": 24, "includeAudio": False,
         "colors": {"enabled": True, "accentOn": True, "bg": "#252533", "fg": "#F4EBDD", "sub": "#D5C6B4",
                    "accent": "#D9A875", "ghostA": "#A8B7B8", "ghostB": "#C49A91"},
-        "fx": {"motion": 0.08, "glitch": 0, "chroma": 0, "decor": 0.08, "density": 0.12,
+        "fx": {"motion": 0.26, "glitch": 0, "chroma": 0, "decor": 0.12, "density": 0.16,
                "texture": 0.1, "flash": False, "onTwos": True, "koma": 8, "hud": "off",
-               "bgSwitch": 0.1, "hideNo": True, "hideTime": True},
+               "bgSwitch": 0.16, "hideNo": True, "hideTime": True},
         "timing": {"bpm": 0, "offset": 0, "snap": False, "tail": 1, "lineScale": 1},
         "overrides": {},
     }
@@ -328,13 +328,15 @@ def render(audio: Path, script_path: Path, tts_dir: Path, output: Path) -> None:
     project_file.write_text(json.dumps(saved, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     mux_start = time.monotonic()
     muxed = output.with_name(f"{output.stem}.mux.mp4")
-    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(output), "-i", str(audio), "-map", "0:v:0", "-map", "1:a:0", "-c:v", "libx264", "-crf", "22", "-pix_fmt", "yuv420p", "-r", "24", "-c:a", "aac", "-b:a", "192k", "-shortest", "-t", f"{audio_seconds:.6f}", "-movflags", "+faststart", str(muxed)], check=True)
+    fade_start = max(0.0, audio_seconds - 3.0)
+    audio_filter = f"loudnorm=I=-16:TP=-2:LRA=11,afade=t=in:st=0:d=2,afade=t=out:st={fade_start:.3f}:d=3"
+    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(output), "-i", str(audio), "-map", "0:v:0", "-map", "1:a:0", "-af", audio_filter, "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", "-t", f"{audio_seconds:.6f}", "-movflags", "+faststart", str(muxed)], check=True)
     muxed.replace(output)
     mux_ms = round((time.monotonic() - mux_start) * 1000)
     if abs(duration(output) - audio_seconds) > DURATION_TOLERANCE:
         raise RuntimeError("Yawa JIZURA output duration differs from source audio")
     record_file.write_text(json.dumps({
-        "tool": "jizura", "jizura_version": JIZURA_VERSION.read_text().strip(),
+        "tool": "jizura", "editor_version": 3, "jizura_version": JIZURA_VERSION.read_text().strip(),
         "jizura_sha256": sha256(JIZURA_HTML), "renderer_sha256": sha256(Path(__file__)),
         "source_audio_sha256": sha256(audio), "script_sha256": sha256(script_path),
         "project_sha256": sha256(project_file), "video_sha256": sha256(output),

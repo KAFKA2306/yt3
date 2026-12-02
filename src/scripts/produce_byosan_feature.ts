@@ -557,14 +557,11 @@ function bedExpression(duration: number): string {
 function composeFinal(
 	visualPath: string,
 	narrationPath: string,
-	subtitlePath: string,
 	duration: number,
 	outputPath: string,
 ): void {
 	const A = F.audio;
-	const subtitleFilter = `subtitles=${subtitlePath}:fontsdir=${FONT_DIR}`;
 	const filter = [
-		`[0:v]${subtitleFilter}[v]`,
 		`[1:a]aresample=${A.sample_rate},${A.narration_filter}[narr]`,
 		`[2:a]${A.bed_filter}[bed]`,
 		`[narr][bed]${A.mix_filter}[a]`,
@@ -587,20 +584,12 @@ function composeFinal(
 			"-filter_complex",
 			filter,
 			"-map",
-			"[v]",
+			"0:v:0",
 			"-map",
 			"[a]",
 			"-shortest",
-			...videoEncoderArgs(),
-			"-profile:v",
-			F.video.h264_profile,
-			"-g",
-			String(F.video.gop),
-			"-bf",
-			String(F.video.b_frames),
-			"-pix_fmt",
-			F.video.pixel_format,
-			...colorArgs(),
+			"-c:v",
+			"copy",
 			"-c:a",
 			A.final_codec,
 			"-b:a",
@@ -1109,14 +1098,53 @@ async function main(): Promise<void> {
 			beat_index: number;
 		}> = [];
 		const beatStep = 2.8;
+		const openingDuration = 3.8;
+		const openingSegment = spec.segments[0];
+		if (!openingSegment)
+			throw new Error("BYOSAN_JIZURA_OPENING_SEGMENT_MISSING");
+		const openingStats = openingSegment.stats;
+		const compact = (value: string) => Array.from(value).slice(0, 14).join("");
+		const vix =
+			openingStats.find((item) => /vix/i.test(item.label)) ?? openingStats[0];
+		const result = openingStats.find((item) => item !== vix) ?? openingStats[1];
+		if (!vix || !result) throw new Error("BYOSAN_JIZURA_OPENING_STATS_MISSING");
+		const dateParts = spec.runId.match(/20\d{2}-(\d{2})-(\d{2})/);
+		const dateLabel = dateParts
+			? `${Number(dateParts[1])}/${Number(dateParts[2])}`
+			: "今朝";
+		const openingCues = [
+			{ start: 0, cue: `今朝の要点 | ${dateLabel}` },
+			{ start: 0.6, cue: `${vix.label} ${vix.value}` },
+			{ start: 1.2, cue: `${result.label} ${result.value}` },
+			{ start: 1.8, cue: "恐怖後に反発" },
+			{ start: 2.8, cue: `${vix.value} → ${result.value}` },
+		];
+		for (const [index, { start, cue }] of openingCues.entries()) {
+			jizuraCues.push({
+				start,
+				duration: index === 4 ? openingDuration - start : 0.6,
+				headline: compact(cue),
+				stats: openingStats,
+				cue: compact(cue),
+				source_index: 0,
+				part_index: 0,
+				part_count: 1,
+				pivot: false,
+				beat_index: index,
+			});
+		}
 		let activePartIndex = 0;
 		let currentChunkIndex = -1;
 		let chunkBeatIndex = 0;
 		let pivotCueAdded = false;
-		for (let start = 0; start < finalCueStart; start += beatStep) {
+		for (
+			let sourceStart = 0;
+			sourceStart + openingDuration < finalCueStart;
+			sourceStart += beatStep
+		) {
 			while (
 				activePartIndex < timed.length - 1 &&
-				start >=
+				sourceStart >=
 					(timed[activePartIndex]?.start ?? 0) +
 						(timed[activePartIndex]?.duration ?? 0) -
 						0.001
@@ -1161,8 +1189,11 @@ async function main(): Promise<void> {
 				part.sourceSegmentIndex === pivotIndex &&
 				part.partIndex === 0;
 			jizuraCues.push({
-				start,
-				duration: Math.min(beatStep, finalCueStart - start),
+				start: sourceStart + openingDuration,
+				duration: Math.min(
+					beatStep,
+					finalCueStart - sourceStart - openingDuration,
+				),
 				headline: source.headline,
 				stats: source.stats,
 				cue: variants[chunkBeatIndex % variants.length] ?? source.section,
@@ -1214,7 +1245,20 @@ async function main(): Promise<void> {
 	}
 	const finalPath = path.join(videoDir, RUN.publish_video);
 	const muxStarted = performance.now();
-	composeFinal(visualPath, narrationPath, subtitlePath, cursor, finalPath);
+	composeFinal(visualPath, narrationPath, cursor, finalPath);
+	await fs.outputJson(
+		path.join(videoDir, "render_manifest.json"),
+		{
+			render_contract_version: 3,
+			visual_renderer: "JIZURA",
+			opening_visual: "JIZURA-native-3-bullets-and-metric-delta-0-4s",
+			true_peak_target_dbtp: -2,
+			video_sha256: createHash("sha256")
+				.update(await fs.readFile(finalPath))
+				.digest("hex"),
+		},
+		{ spaces: 2 },
+	);
 	console.log(
 		`[byosan-stage] stage=mux elapsed_s=${((performance.now() - muxStarted) / 1000).toFixed(2)}`,
 	);

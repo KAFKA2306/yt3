@@ -1,12 +1,19 @@
 import path from "node:path";
+import fs from "fs-extra";
+import { google } from "googleapis";
 import { PublishAgent } from "../domain/agents/publish.js";
 import { syncRunIsolated } from "../domain/audio_syndication.js";
+import { ensureByosanPlaylistForPublicVideo } from "../domain/byosan_playlist.js";
 import {
 	recordVerifiedEvolutionRun,
 	recordVerifiedShortRun,
 } from "../domain/evolution_tracking.js";
 import { type AgentState, AgentStateSchema } from "../domain/types.js";
-import { loadYouTubeProfileEnv } from "../domain/youtube_profiles.js";
+import {
+	createYouTubeOAuthClient,
+	loadYouTubeProfileEnv,
+} from "../domain/youtube_profiles.js";
+import { linkExistingShortAndPrivatizeSupersededVideo } from "../domain/youtube_replacement.js";
 import { AssetStore } from "../io/core.js";
 import {
 	classifyFailureMessage,
@@ -51,6 +58,13 @@ function canonicalRunId(rawRunId: string, bucket: string): string {
 
 async function main() {
 	const profile = loadYouTubeProfileEnv();
+	const supersededVideoId = process.env.YT3_SUPERSEDE_VIDEO_ID?.trim();
+	const linkedShortId = process.env.YT3_RELINK_EXISTING_SHORT_ID?.trim();
+	if (Boolean(supersededVideoId) !== Boolean(linkedShortId)) {
+		throw new Error(
+			"Full replacement requires both YT3_SUPERSEDE_VIDEO_ID and YT3_RELINK_EXISTING_SHORT_ID",
+		);
+	}
 	const rawRunId = process.env.RUN_ID || process.argv[2];
 	if (!rawRunId) {
 		throw new Error(
@@ -106,19 +120,63 @@ async function main() {
 					`[EVOLUTION_TRACKING_UNAVAILABLE] run=${runId} error=${trackingError instanceof Error ? trackingError.message : String(trackingError)}`,
 				);
 			}
-			const shortVideoId = await publishRequiredPublicShort({
-				profileName: product,
-				runId,
-				runDir: store.runDir,
-				mainPublication: results.youtube,
-			});
-			recordVerifiedShortRun({
-				runId,
-				runDir: store.runDir,
-				shortVideoId,
-			});
+			if (profile.profileName === "byosan") {
+				const playlist = await ensureByosanPlaylistForPublicVideo(
+					results.youtube.video_id,
+				);
+				fs.outputJsonSync(
+					path.join(store.runDir, "publish", "byosan-playlist.json"),
+					{
+						video_id: results.youtube.video_id,
+						...playlist,
+						verified: true,
+						verified_at: new Date().toISOString(),
+					},
+					{ spaces: 2 },
+				);
+				console.log(
+					`[BYOSAN_PLAYLIST] video_id=${results.youtube.video_id} playlist_id=${playlist.playlistId} playlist_url=${playlist.playlistUrl}`,
+				);
+			}
+			if (supersededVideoId && linkedShortId) {
+				const { profile: replacementProfile, auth } =
+					await createYouTubeOAuthClient(product);
+				const replacement = await linkExistingShortAndPrivatizeSupersededVideo({
+					youtube: google.youtube({ version: "v3", auth }),
+					auth,
+					profile: replacementProfile,
+					oldVideoId: supersededVideoId,
+					replacementVideoId: results.youtube.video_id,
+					shortVideoId: linkedShortId,
+				});
+				fs.outputJsonSync(
+					path.join(store.runDir, "publish", "supersession.json"),
+					{
+						...replacement,
+						audio_syndication: "unchanged_audio_not_resyndicated",
+					},
+					{ spaces: 2 },
+				);
+				console.log(
+					`[YOUTUBE_REPLACEMENT_VERIFIED] old=${replacement.old_video_id}:${replacement.old_video_privacy_status} new=${replacement.replacement_video_id}:${replacement.replacement_video_privacy_status} short=${replacement.linked_short_id}:${replacement.linked_short_privacy_status}`,
+				);
+			} else {
+				const shortVideoId = await publishRequiredPublicShort({
+					profileName: product,
+					runId,
+					runDir: store.runDir,
+					mainPublication: results.youtube,
+				});
+				recordVerifiedShortRun({
+					runId,
+					runDir: store.runDir,
+					shortVideoId,
+				});
+			}
 		}
-		if (product) await syncRunIsolated(product, runId.split("/")[1] ?? runId);
+		if (product && !(supersededVideoId && linkedShortId)) {
+			await syncRunIsolated(product, runId.split("/")[1] ?? runId);
+		}
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);
 		const failure = classifyFailureMessage(message);

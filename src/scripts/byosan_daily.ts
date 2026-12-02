@@ -987,8 +987,35 @@ async function runByosanDaily(): Promise<void> {
 		"audit",
 		"production_quality_report.json",
 	);
+	const renderManifestPath = path.join(
+		store.runDir,
+		"media",
+		"video",
+		"render_manifest.json",
+	);
+	let renderContractCurrent = false;
 	if (
-		!(checkpoint.stages.media_ready && (await fs.pathExists(finalVideoPath)))
+		(await fs.pathExists(renderManifestPath)) &&
+		(await fs.pathExists(finalVideoPath))
+	) {
+		const renderManifest = (await fs.readJson(renderManifestPath)) as {
+			render_contract_version?: number;
+			video_sha256?: string;
+		};
+		renderContractCurrent =
+			renderManifest.render_contract_version === 3 &&
+			typeof renderManifest.video_sha256 === "string" &&
+			renderManifest.video_sha256 ===
+				createHash("sha256")
+					.update(await fs.readFile(finalVideoPath))
+					.digest("hex");
+	}
+	if (
+		!(
+			checkpoint.stages.media_ready &&
+			(await fs.pathExists(finalVideoPath)) &&
+			renderContractCurrent
+		)
 	) {
 		runCommand(
 			process.execPath,
