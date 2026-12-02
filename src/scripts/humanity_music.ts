@@ -12,7 +12,7 @@ import {
 	titleProposalPrompt,
 } from "../domain/creative_authoring.js";
 import {
-	alignJizuraOpeningHookToLyrics,
+	alignJizuraMarkersToLyrics,
 	fillTemplate,
 	type GenerationRow,
 	generations,
@@ -168,7 +168,7 @@ function loadJizuraPlan(generationDir: string, generationId: string): string {
 	return planPath;
 }
 
-function alignStoredJizuraOpeningHook(
+function alignStoredJizuraMarkers(
 	generationDir: string,
 	planPath: string,
 	lyrics: string,
@@ -176,8 +176,8 @@ function alignStoredJizuraOpeningHook(
 	const currentPlan = HumanityJizuraPlanRecordSchema.parse(
 		fs.readJsonSync(planPath),
 	);
-	const aligned = alignJizuraOpeningHookToLyrics(currentPlan, lyrics);
-	if (!aligned.adjustment) return;
+	const aligned = alignJizuraMarkersToLyrics(currentPlan, lyrics);
+	if (aligned.adjustments.length === 0) return;
 	const nextPlan = HumanityJizuraPlanRecordSchema.parse({
 		...aligned.plan,
 		version: currentPlan.version,
@@ -191,9 +191,7 @@ function alignStoredJizuraOpeningHook(
 		jizura_plan?: Record<string, unknown>;
 	};
 	if (!authoring.jizura_plan || authoring.jizura_plan.path !== "jizura.json") {
-		throw new Error(
-			"JIZURA opening hook correction lacks its authoring reference",
-		);
+		throw new Error("JIZURA marker correction lacks its authoring reference");
 	}
 	fs.writeJsonSync(
 		authoringPath,
@@ -202,14 +200,16 @@ function alignStoredJizuraOpeningHook(
 			jizura_plan: {
 				...authoring.jizura_plan,
 				sha256: sha256File(planPath),
-				opening_hook_alignment: aligned.adjustment,
+				marker_alignment: aligned.adjustments,
 			},
 		},
 		{ spaces: 2 },
 	);
-	console.warn(
-		`[JIZURA_OPENING_HOOK_ALIGNED] from=${aligned.adjustment.from} to=${aligned.adjustment.to}`,
-	);
+	for (const adjustment of aligned.adjustments) {
+		console.warn(
+			`[JIZURA_MARKER_ALIGNED] field=${adjustment.field} from=${adjustment.from} to=${adjustment.to}`,
+		);
+	}
 }
 
 function preflight(): void {
@@ -319,7 +319,7 @@ async function generate(brief?: string): Promise<GenerationRow> {
 			`選んだタイトル: ${titleProposal.value.title}`,
 			`タイトルだけの批評: ${JSON.stringify(titleReview.value)}`,
 			"このタイトルの約束に沿う曲を作り、titleには選んだタイトルをそのまま入れてください。",
-			"jizura.visual_arc.opening_hookは、lyricsに実在する歌詞の一行を文字どおり引用します。歌詞にない映像説明をopening_hookへ書かず、適切な一行が選べない場合は歌詞の最初の歌唱行を使います。clue_lyricとclimax_lyricも実在する歌詞の一部を引用します。",
+			"jizura.visual_arc.opening_hook、clue_lyric、climax_lyricは、lyricsに実在する歌詞を文字どおり引用します。歌詞にない映像説明や場面説明を混ぜず、短い歌詞だけを設定してください。opening_hookに適切な一行が選べない場合は歌詞の最初の歌唱行を使います。",
 			"visual_directionには冒頭のフック、30秒以内の具体的な手掛かり、曲固有の視覚モチーフ、ブリッジまたは最後のサビでの変化・回収を記します。実音源に合わせ、クライマックスで同じモチーフを変化させて感情を一段動かし、その後は変化後の状態を保ちます。曲ごとに形式と見せ方を選び、全曲共通の物語テンプレートは使いません。現行の日次経路のJIZURAレンダーに合わせる場合は、jizuraとしてtheme_id、style_id、mood_id、palette、motif_layout_id、visual_arc、climax_palette、rationaleを含む形式もあわせて作成します。",
 			`企画の手掛かり: ${JSON.stringify(context)}`,
 		].join("\n\n"),
@@ -348,7 +348,7 @@ async function generate(brief?: string): Promise<GenerationRow> {
 	fs.ensureDirSync(runDir);
 	const jizuraPlanPath = path.join(runDir, "jizura.json");
 	const alignedJizura = draft.jizura
-		? alignJizuraOpeningHookToLyrics(draft.jizura, draft.lyrics)
+		? alignJizuraMarkersToLyrics(draft.jizura, draft.lyrics)
 		: undefined;
 	const jizuraPlan = alignedJizura
 		? HumanityJizuraPlanRecordSchema.parse({
@@ -385,8 +385,8 @@ async function generate(brief?: string): Promise<GenerationRow> {
 						model: authored.receipt.model,
 						conversation_id: authored.receipt.conversation_id,
 						usage: authored.receipt.usage,
-						...(alignedJizura?.adjustment
-							? { opening_hook_alignment: alignedJizura.adjustment }
+						...(alignedJizura && alignedJizura.adjustments.length > 0
+							? { marker_alignment: alignedJizura.adjustments }
 							: {}),
 					},
 				}
@@ -628,7 +628,7 @@ async function prepare(date: string, slot?: string): Promise<void> {
 	const generationDir = path.dirname(songDir);
 	const request = fs.readJsonSync(path.join(generationDir, "request.json"));
 	const visualPlanPath = loadJizuraPlan(generationDir, request.id);
-	alignStoredJizuraOpeningHook(generationDir, visualPlanPath, request.lyrics);
+	alignStoredJizuraMarkers(generationDir, visualPlanPath, request.lyrics);
 	const lyricsPath = path.join(dir, "lyrics.txt");
 	fs.writeFileSync(lyricsPath, request.lyrics);
 	if (brief) {

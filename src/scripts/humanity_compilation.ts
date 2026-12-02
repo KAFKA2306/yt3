@@ -174,9 +174,15 @@ export function buildCompilationChapters(
 	});
 }
 
-function parseArgs(args: string[]): Record<string, string> {
+export function parseArgs(args: string[]): Record<string, string> {
 	const parsed: Record<string, string> = {};
+	let prepareOnly = false;
 	for (const arg of args) {
+		if (arg === "--prepare-only") {
+			if (prepareOnly) throw new Error("Duplicate option: --prepare-only");
+			prepareOnly = true;
+			continue;
+		}
 		if (!arg.startsWith("--")) throw new Error(`Unexpected argument: ${arg}`);
 		const split = arg.slice(2).split("=");
 		const key = split.shift();
@@ -185,6 +191,8 @@ function parseArgs(args: string[]): Record<string, string> {
 		if (parsed[key]) throw new Error(`Duplicate option: --${key}`);
 		parsed[key] = value;
 	}
+	if (!prepareOnly) throw new Error("--prepare-only is required");
+	parsed["prepare-only"] = "true";
 	return parsed;
 }
 

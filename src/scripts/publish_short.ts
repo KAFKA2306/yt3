@@ -284,23 +284,13 @@ export async function publishShortForRun(input: {
 		updated_at: new Date().toISOString(),
 	};
 	writeState(stateFile, state);
-	try {
-		await updateFullEpisodeDescription(
-			youtube,
-			input.mainVideoId,
-			shortVideoId,
-		);
-		state = {
-			...state,
-			updated_at: new Date().toISOString(),
-			crosslink_full_episode: true,
-		};
-		writeState(stateFile, state);
-	} catch (error) {
-		console.warn(
-			`[SHORTS_CROSSLINK_PENDING] ${input.runId}: ${error instanceof Error ? error.message : String(error)}`,
-		);
-	}
+	await updateFullEpisodeDescription(youtube, input.mainVideoId, shortVideoId);
+	state = {
+		...state,
+		updated_at: new Date().toISOString(),
+		crosslink_full_episode: true,
+	};
+	writeState(stateFile, state);
 	console.log(
 		`[SHORTS_VERIFIED] run=${input.runId} video_id=${shortVideoId} full_episode=${input.mainVideoId}`,
 	);
