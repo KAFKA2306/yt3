@@ -76,6 +76,63 @@ function recordFile(root: string, runId: string): string {
 	return path.join(root, "runs", runId, "publish", "ready.json");
 }
 
+function byosanDailyRunNamesForDate(root: string, date: string): string[] {
+	const bucketDir = path.join(root, "runs", DOMAIN_ID);
+	if (!fs.existsSync(bucketDir)) return [];
+	const prefix = `${date}-daily`;
+	return fs
+		.readdirSync(bucketDir)
+		.filter((name) => {
+			if (name === prefix) return true;
+			const suffix = name.slice(prefix.length);
+			return suffix.startsWith("-") && /^\d{4}$/.test(suffix.slice(1));
+		})
+		.sort()
+		.reverse();
+}
+
+function findVerifiedDailyRunForDate(
+	root: string,
+	date: string,
+): ReturnType<typeof findPublishedByosanRunForDate> {
+	for (const runName of byosanDailyRunNamesForDate(root, date)) {
+		const evidence = findPublishedByosanRunForDate(root, runName);
+		if (evidence?.verified) return evidence;
+	}
+	return null;
+}
+
+function hasVerifiedDailyShortDelivery(
+	root: string,
+	runId: string,
+	videoId: string,
+): boolean {
+	const runDir = path.join(root, "runs", runId);
+	const fullStatePath = path.join(runDir, "publish", "state.json");
+	const shortStatePath = path.join(runDir, "shorts", "publish_state.json");
+	if (!fs.existsSync(fullStatePath) || !fs.existsSync(shortStatePath)) {
+		return false;
+	}
+	try {
+		const fullState = fs.readJsonSync(fullStatePath) as Record<string, unknown>;
+		const shortState = fs.readJsonSync(shortStatePath) as Record<
+			string,
+			unknown
+		>;
+		return (
+			fullState.phase === "VERIFIED" &&
+			fullState.video_id === videoId &&
+			fullState.observed_visibility === "public" &&
+			shortState.phase === "VERIFIED" &&
+			shortState.main_video_id === videoId &&
+			typeof shortState.short_video_id === "string" &&
+			shortState.crosslink_full_episode === true
+		);
+	} catch {
+		return false;
+	}
+}
+
 function writeRecord(file: string, record: ReadyRecord): void {
 	fs.outputJsonSync(file, record, { spaces: 2 });
 }
@@ -122,22 +179,48 @@ export function runByosanPublishDaily(deps: PublishDailyDeps): void {
 		return;
 	}
 	const queuedPackage = selectReadyPackage(deps.root, DOMAIN_ID, date);
-	const suffix = queuedPackage
-		? (queuedPackage.run_id.split("/")[1]?.slice(`${date}-daily`.length) ?? "")
-		: `-${tokyoClock(deps.now, deps.timezone)}`;
-	const runId = queuedPackage?.run_id ?? `${DOMAIN_ID}/${date}-daily${suffix}`;
+	const queuedRunId = queuedPackage?.run_id;
+	const priorVerifiedRun = queuedRunId
+		? findPublishedByosanRunForDate(deps.root, queuedRunId.split("/")[1] ?? "")
+		: findVerifiedDailyRunForDate(deps.root, date);
+	const runId =
+		queuedRunId ??
+		priorVerifiedRun?.runId ??
+		(() => {
+			const latestRunName = byosanDailyRunNamesForDate(deps.root, date)[0];
+			return latestRunName
+				? `${DOMAIN_ID}/${latestRunName}`
+				: `${DOMAIN_ID}/${date}-daily-${tokyoClock(deps.now, deps.timezone)}`;
+		})();
+	const runName = runId.split("/")[1] ?? "";
+	const suffix = runName.slice(`${date}-daily`.length);
 	process.env.BYOSAN_SUFFIX = suffix;
 
 	const file = recordFile(deps.root, runId);
 	const existingRecord = fs.existsSync(file)
 		? ReadyRecordSchema.parse(fs.readJsonSync(file))
 		: null;
-	const attemptedPublication =
-		existingRecord?.status === "PUBLISH_ATTEMPTED"
-			? findPublishedByosanRunForDate(deps.root, `${date}-daily${suffix}`)
-			: null;
-	const retryingVerifiedFullUpload =
-		attemptedPublication?.runId === runId && attemptedPublication.verified;
+	const publicationEvidence = findPublishedByosanRunForDate(deps.root, runName);
+	const retryingVerifiedFullUpload = Boolean(
+		publicationEvidence?.runId === runId && publicationEvidence.verified,
+	);
+	if (
+		retryingVerifiedFullUpload &&
+		publicationEvidence?.videoId &&
+		hasVerifiedDailyShortDelivery(deps.root, runId, publicationEvidence.videoId)
+	) {
+		writeRecord(file, {
+			run_id: runId,
+			status: "PUBLISHED",
+			publish_command: `task ${publishArgs(runId).join(" ")}`,
+			recorded_at: deps.now.toISOString(),
+		});
+		if (queuedPackage) consumeReadyPackage(deps.root, runId);
+		console.log(
+			`BYOSAN_PUBLISH_SKIPPED_ALREADY_PUBLISHED=${runId} VIDEO_ID=${publicationEvidence.videoId}`,
+		);
+		return;
+	}
 	// PREPARE_FAILED means nothing was published, so a same-date retry re-prepares.
 	const record =
 		existingRecord && existingRecord.status !== "PREPARE_FAILED"
@@ -149,7 +232,13 @@ export function runByosanPublishDaily(deps: PublishDailyDeps): void {
 						publish_command: `task ${publishArgs(runId).join(" ")}`,
 						recorded_at: deps.now.toISOString(),
 					}
-				: prepareRun(deps, date, runId, file);
+				: retryingVerifiedFullUpload
+					? {
+							run_id: runId,
+							status: "PUBLISH_ATTEMPTED" as const,
+							recorded_at: deps.now.toISOString(),
+						}
+					: prepareRun(deps, date, runId, file);
 	if (queuedPackage && !existingRecord) writeRecord(file, record);
 	if (record.status !== "READY" && !retryingVerifiedFullUpload) {
 		throw new Error(
@@ -172,14 +261,17 @@ export function runByosanPublishDaily(deps: PublishDailyDeps): void {
 			`PUBLISH_FAILED: ${runId} status=${published.status} record=PUBLISH_ATTEMPTED`,
 		);
 	}
-	const evidence = findPublishedByosanRunForDate(
-		deps.root,
-		`${date}-daily${suffix}`,
-	);
+	const evidence = findPublishedByosanRunForDate(deps.root, runName);
 	if (!evidence?.verified || evidence.runId !== runId) {
 		throw new Error(
 			`PUBLISH_EVIDENCE_INCOMPLETE: ${runId} ${evidence?.reason ?? "missing_receipt"}`,
 		);
+	}
+	if (
+		!evidence.videoId ||
+		!hasVerifiedDailyShortDelivery(deps.root, runId, evidence.videoId)
+	) {
+		throw new Error(`PUBLISH_SHORT_EVIDENCE_INCOMPLETE: ${runId}`);
 	}
 	writeRecord(file, {
 		...record,
