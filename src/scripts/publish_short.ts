@@ -71,6 +71,10 @@ function quotaDate(date: Date): string {
 	}).format(date);
 }
 
+function sleep(ms: number): Promise<void> {
+	return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
 function readRecord(file: string): Record<string, unknown> {
 	if (!fs.existsSync(file)) return {};
 	const value: unknown = fs.readJsonSync(file);
@@ -158,18 +162,20 @@ async function updateFullEpisodeDescription(
 			},
 		},
 	});
-	const verified = (
-		await youtube.videos.list({ part: ["snippet"], id: [fullVideoId] })
-	).data.items?.[0]?.snippet?.description;
-	const links =
-		(verified ?? "").match(
-			/ショート動画: https:\/\/www\.youtube\.com\/shorts\/[A-Za-z0-9_-]+/g,
-		) ?? [];
-	if (links.length !== 1 || links[0] !== link) {
-		throw new Error(
-			"Full episode Shorts cross-link failed unique read-back verification",
-		);
+	for (let attempt = 1; attempt <= 6; attempt += 1) {
+		const verified = (
+			await youtube.videos.list({ part: ["snippet"], id: [fullVideoId] })
+		).data.items?.[0]?.snippet?.description;
+		const links =
+			(verified ?? "").match(
+				/ショート動画: https:\/\/www\.youtube\.com\/shorts\/[A-Za-z0-9_-]+/g,
+			) ?? [];
+		if (links.length === 1 && links[0] === link) return;
+		if (attempt < 6) await sleep(2000 * attempt);
 	}
+	throw new Error(
+		"Full episode Shorts cross-link failed unique read-back verification",
+	);
 }
 
 async function replaceVerifiedShort(input: {
