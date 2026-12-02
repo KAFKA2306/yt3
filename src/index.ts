@@ -8,7 +8,6 @@ import {
 	getRunIdDateString,
 	loadConfig,
 } from "./io/core.js";
-import { sendAlert } from "./io/utils/discord.js";
 import { AgentLogger } from "./io/utils/logger.js";
 import {
 	classifyFailureMessage,
@@ -140,6 +139,8 @@ async function main() {
 			console.log(`\n${"!".repeat(80)}`);
 			console.log("⚠️ PIPELINE REPORTED SUCCESS WITHOUT VERIFIED PUBLICATION");
 			console.log(`${"!".repeat(80)}\n`);
+			console.error("[PIPELINE:FAILED] missing VERIFIED publication evidence");
+			process.exitCode = 1;
 			return;
 		}
 
@@ -155,11 +156,10 @@ async function main() {
 			failure,
 			note: "Run completed without verified publication evidence; status is explicitly classified.",
 		});
-		await sendAlert(`⚠️ **Pipeline Failed** (Run: \`${runId}\`)`, "warn", {
-			status: finalState.status,
-			bucket,
-		});
-		if (failure.disposition === "fatal") process.exit(1);
+		console.error(
+			`[PIPELINE:FAILED] status=${finalState.status || "UNKNOWN"} disposition=${failure.disposition}`,
+		);
+		process.exitCode = 1;
 	} catch (err) {
 		const error = err as Error;
 		const failure = classifyFailureMessage(error.message);
@@ -189,11 +189,7 @@ async function main() {
 			failure,
 			note: "Uncaught exception was classified and written to evidence before exit.",
 		});
-		await sendAlert(`🔥 **Pipeline Crashed** (Run: \`${runId}\`)`, "error", {
-			message: error.message,
-			stack: error.stack?.slice(0, 500),
-		});
-		if (failure.disposition === "fatal") process.exit(1);
+		process.exitCode = 1;
 	}
 }
 

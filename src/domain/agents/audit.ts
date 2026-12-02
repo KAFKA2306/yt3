@@ -142,7 +142,7 @@ export class AuditAgent extends BaseAgent {
 		// 5. OPERATIONAL AUDIT (Workflow & Publish Trace)
 		Object.assign(results, this.auditOperations(state, evidence));
 
-		// 5.1 SYSTEM HEALTH AUDIT (systemd services & Discord)
+		// 5.1 SYSTEM HEALTH AUDIT (systemd services)
 		Object.assign(results, this.auditSystemHealth(state, evidence));
 
 		// 5.5 ADAPTIVE SURVIVABILITY AUDIT (Build, Runtime, State, Artifacts, Recovery, Observability, and ASK_USER)
@@ -3086,17 +3086,7 @@ No markdown or raw tags, only valid JSON.`;
 		const checks: Record<string, AuditCheck> = {};
 
 		// 1. systemd_services audit
-		const hasDiscordBotToken =
-			process.env.DISCORD_TOKEN &&
-			!process.env.DISCORD_TOKEN.startsWith(
-				"https://discord.com/api/webhooks/",
-			);
-
-		const services = [
-			"yt3-resident-agent.timer",
-			"yt3-aim.service",
-			...(hasDiscordBotToken ? ["yt3-discord.service"] : []),
-		];
+		const services = ["yt3-resident-agent.timer", "yt3-aim.service"];
 		const serviceStatus: Record<string, string> = {};
 		let allActive = true;
 
@@ -3127,21 +3117,6 @@ No markdown or raw tags, only valid JSON.`;
 			type: "DETERMINISTIC",
 		};
 		evidence.systemd_services = serviceStatus;
-
-		// 2. discord_connectivity audit
-		const hasWebhook = !!process.env.DISCORD_WEBHOOK_URL;
-		checks.discord_connectivity = {
-			name: "SYS-002: Discord Connectivity Check",
-			description: "Verifies DISCORD_WEBHOOK_URL environment variable.",
-			status: hasWebhook ? "PASS" : "FAIL",
-			details: hasWebhook
-				? "DISCORD_WEBHOOK_URL is configured."
-				: "DISCORD_WEBHOOK_URL is missing.",
-			critical: false,
-			type: "DETERMINISTIC",
-		};
-		evidence.discord_connectivity = { has_webhook: hasWebhook };
-
 		return checks;
 	}
 }

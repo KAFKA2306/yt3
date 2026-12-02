@@ -7,12 +7,10 @@ readonly repo_dir="$(cd "${script_dir}/../../../../" && pwd)"
 # Ensure correct runtime paths
 export VIRTUAL_ENV="${repo_dir}/.venv"
 export PATH="${VIRTUAL_ENV}/bin:/root/.local/bin:/home/kafka/.bun/bin:/usr/local/bin:$PATH"
-readonly bun_bin=$(which bun || echo "/home/kafka/.bun/bin/bun")
-
 readonly ENV_FILE="${ENV_FILE:-config/.env.byosan}"
 readonly resolved_env="${repo_dir}/${ENV_FILE}"
 
-# Load environment variables for Discord notifications from bash
+# Load the selected workflow environment from bash.
 if [ -f "${resolved_env}" ]; then
   # Sourcing safely: ignoring comments and empty lines
   # ENV_FILE is already a readonly selector above; do not re-export the
@@ -51,17 +49,11 @@ fi
 
 # Moved notification and reliability logic here
 # ---------------------------------------------------------
-# Notification logic (Defined early to support Sentinel Mode)
+# Local log reporting (Defined early to support Sentinel Mode)
 # ---------------------------------------------------------
 
 notify_critical() {
-  printf '[%s] CRITICAL %s\n' "$(timestamp)" "$1"
-  if [ -n "${DISCORD_WEBHOOK_URL:-}" ]; then
-    (
-      cd "${repo_dir}"
-      DISCORD_ALERT_TYPE="error" DISCORD_ALERT_MESSAGE="$1" "${bun_bin}" src/scripts/send_discord_alert.ts >/dev/null 2>&1 || true
-    )
-  fi
+  printf '[%s] CRITICAL %s\n' "$(timestamp)" "$1" >&2
 }
 
 notify_failure() {
@@ -80,32 +72,20 @@ notify_failure() {
     error_type="🧠 LLM_PARSE_ERROR (Logic/Formatting Issue)"
   fi
 
-  local msg="❌ **YT3 Automation ALERT**: Workflow failed (${error_type}) with exit code ${exit_code} after ${duration}s.\nCheck logs/latest.log for details."
+  local msg="YT3 automation failed (${error_type}) with exit code ${exit_code} after ${duration}s. Check logs/latest.log for details."
   
   if [[ "${error_type}" != "Unknown Error" ]]; then
-    msg="${msg}\n\n🧪 Repair is blocked until a repository change, regression evidence, and canonical validation exist."
+    msg="${msg} Repair is blocked until a repository change, regression evidence, and canonical validation exist."
   fi
 
   printf '[%s] ERROR %s\n' "$(timestamp)" "${msg}"
-  if [ -n "${DISCORD_WEBHOOK_URL:-}" ]; then
-    (
-      cd "${repo_dir}"
-      DISCORD_ALERT_TYPE="error" DISCORD_ALERT_MESSAGE="${msg}" "${bun_bin}" src/scripts/send_discord_alert.ts >/dev/null 2>&1 || true
-    )
-  fi
 }
 
 notify_success() {
   local duration=$1
-  local msg="✅ **YT3 Automation SUCCESS**\n🧾 **Proof**: per-publish receipts and alerts are authoritative; aggregate cron does not infer a run\n⏱️ **Duration**: ${duration}s"
+  local msg="YT3 automation completed; per-publish receipts are authoritative. Duration: ${duration}s"
 
   printf '[%s] SUCCESS  %s\n' "$(timestamp)" "${msg}"
-  if [ -n "${DISCORD_WEBHOOK_URL:-}" ]; then
-    (
-      cd "${repo_dir}"
-      DISCORD_ALERT_TYPE="success" DISCORD_ALERT_MESSAGE="${msg}" "${bun_bin}" src/scripts/send_discord_alert.ts >/dev/null 2>&1 || true
-    )
-  fi
 }
 
 # Reliability check: Ensure Voicevox is up before starting
