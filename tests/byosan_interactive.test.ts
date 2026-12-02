@@ -58,7 +58,6 @@ describe("spoken_humanizer regression gates", () => {
 			"倍率だけでは景気後退の答えになりません。",
 			"利益の数字だけではありません。",
 			"この比率が1.00を下回ることがあります。",
-			"今後2年も利益が伸びると予想されています。",
 		]) {
 			expect(() => assertSpeakableLines([{ index: 0, text }])).toThrow(
 				"BYOSAN_HUMANIZER_FOOTNOTE_OR_EXCUSE",

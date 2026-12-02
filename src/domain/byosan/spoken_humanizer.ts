@@ -15,6 +15,10 @@ const HumanizerResponseSchema = z.object({
 	story_spine: z.string().min(1).max(200),
 	segments: z.array(HumanizedSegmentSchema).min(1),
 });
+const FORECAST_PHRASE_PATTERN =
+	/(?:見込まれ|見込み|見通し|予想されています|予測されています|と見られています|expected|forecast|projected)/iu;
+const FORECAST_CLAIM_PATTERN =
+	/(?:見込|見込み|見通し|予想|予測|expected|forecast|projected)/iu;
 
 type FeatureDraft = z.infer<typeof ByosanFeatureDraftSchema>;
 
@@ -42,6 +46,68 @@ function assertNoNewNumbers(original: unknown, edited: unknown): void {
 	);
 	if (added.length > 0) {
 		throw new Error(`BYOSAN_HUMANIZER_ADDED_NUMBERS: ${added.join(",")}`);
+	}
+}
+
+function forecastOverlapText(value: string): string {
+	return value
+		.normalize("NFKC")
+		.toLowerCase()
+		.replace(
+			/(?:見込まれています|見込まれ|見込み|見通し|予想されています|予測されています|予想|予測|expected|forecast|projected|と見られています)/giu,
+			"",
+		)
+		.replace(/\d+/gu, "")
+		.replace(/(?:年|月|日|上期|下期|期|四半期|まで|続く|続き|継続)/gu, "")
+		.replace(/[\s\p{P}\p{S}]/gu, "");
+}
+
+function longestSharedRun(first: string, second: string): number {
+	const firstChars = Array.from(first);
+	const secondChars = Array.from(second);
+	let previous = new Array<number>(secondChars.length + 1).fill(0);
+	let longest = 0;
+	for (const firstChar of firstChars) {
+		const current = new Array<number>(secondChars.length + 1).fill(0);
+		for (let index = 0; index < secondChars.length; index += 1) {
+			if (firstChar === secondChars[index]) {
+				current[index + 1] = (previous[index] ?? 0) + 1;
+				longest = Math.max(longest, current[index + 1] ?? 0);
+			}
+		}
+		previous = current;
+	}
+	return longest;
+}
+
+export function assertForecastPhrasesSupported(
+	claims: Array<{ status: string; claim: string }>,
+	publicCopy: string,
+): void {
+	for (const statement of publicCopy
+		.split(/[\n。！？!?]/u)
+		.map((value) => value.trim())
+		.filter((value) => FORECAST_PHRASE_PATTERN.test(value))) {
+		const statementNumbers = numericValues(statement);
+		const normalizedStatement = forecastOverlapText(statement);
+		const supported = claims.some((candidate) => {
+			if (!FORECAST_CLAIM_PATTERN.test(candidate.claim)) return false;
+			const claimNumbers = numericValues(candidate.claim);
+			if (
+				statementNumbers.size > 0 &&
+				![...statementNumbers].every((value) => claimNumbers.has(value))
+			)
+				return false;
+			return (
+				longestSharedRun(
+					normalizedStatement,
+					forecastOverlapText(candidate.claim),
+				) >= 4
+			);
+		});
+		if (!supported) {
+			throw new Error("BYOSAN_HUMANIZER_UNSUPPORTED_FORECAST");
+		}
 	}
 }
 
@@ -178,7 +244,7 @@ export function assertSpeakableLines(
 		const relevantBottomQualification =
 			/(?:底値|相場の底).{0,12}保証ではなく/u.test(segment.text);
 		if (
-			/(?:注釈|注記|根拠と限界|限界\s*[:：]|かもしれない|可能性が(?:ある|あります|高い|低い)|ことが(?:あります|ある|ありました)|ことも(?:あります|ある|ありました)|見込まれ|予想されています|予測されています|と見られています|だけではありません|だけでは.{0,16}(?:答え|意味|証明|判断)|(?:答え|結果).{0,12}にならない|予測.{0,12}実績.{0,8}(?:ではない|ではありません|と区別|を区別)|(?:とは|と)言え(?:ない|ません)|断定でき(?:ない|ません)|一概に.{0,12}(?:言えない|言えません)|(?:記事|資料|本文).{0,24}(?:示していない|確認できない|支えない|記載されていない)|因果関係.{0,18}(?:結ばない|つなげない|支えない)|(?:対象と期間|改定値).{0,12}(?:区別|注意)|予測と実績は別|FRBの決定ではありません|投資判断は自己責任|免責事項)/u.test(
+			/(?:注釈|注記|根拠と限界|限界\s*[:：]|かもしれない|可能性が(?:ある|あります|高い|低い)|ことが(?:あります|ある|ありました)|ことも(?:あります|ある|ありました)|だけではありません|だけでは.{0,16}(?:答え|意味|証明|判断)|(?:答え|結果).{0,12}にならない|予測.{0,12}実績.{0,8}(?:ではない|ではありません|と区別|を区別)|(?:とは|と)言え(?:ない|ません)|断定でき(?:ない|ません)|一概に.{0,12}(?:言えない|言えません)|(?:記事|資料|本文).{0,24}(?:示していない|確認できない|支えない|記載されていない)|因果関係.{0,18}(?:結ばない|つなげない|支えない)|(?:対象と期間|改定値).{0,12}(?:区別|注意)|予測と実績は別|FRBの決定ではありません|投資判断は自己責任|免責事項)/u.test(
 				segment.text,
 			) ||
 			(/保証/u.test(segment.text) && !relevantBottomQualification)
@@ -391,7 +457,7 @@ export function humanizeByosanDraft(
 		schema: HumanizerResponseSchema,
 		prompt: [
 			"この動画を友人に話したくなる発見を一つ選びます。最初の一言で意外な出来事と答えを見せ、数字と具体例で仕組みを広げ、冒頭の手がかりを終盤で回収して最後に構造を一言で残します。説明文の要約や教訓、未回答の疑問で締めません。",
-			"秒算マネーの単独ナレーター、青山龍星の声と人格に合わせて語りを整えます。鋭く権威があり、落ち着いた緊張感で核心を明晰に届けます。ニュース読みの硬さ、相槌、口癖、空疎な橋渡し、説明の繰り返しを削ります。短く自然な日本語で、重要な数字の前後に間を置きます。台詞に話者名を入れません。出典名や執筆者を語りで紹介せず、sourcesに任せます。見出しのような名詞句を読み上げず、事実と仕組みを主語と動詞のある文で伝えます。制作メモ、先生口調、注釈、免責、言い訳、限界の列挙、一般的な予防線を公開文に書きません。二つの結果の差は具体的に並べます。根拠のない可能性表現や、説明を引き延ばす語尾を使わず、観測事実を簡潔に述べます。堅い用語は自然な会話の言葉に直します。",
+			"秒算マネーの単独ナレーター、青山龍星の声と人格に合わせて語りを整えます。鋭く権威があり、落ち着いた緊張感で核心を明晰に届けます。ニュース読みの硬さ、相槌、口癖、空疎な橋渡し、説明の繰り返しを削ります。短く自然な日本語で、重要な数字の前後に間を置きます。台詞に話者名を入れません。出典名や執筆者を語りで紹介せず、sourcesに任せます。見出しのような名詞句を読み上げず、事実と仕組みを主語と動詞のある文で伝えます。制作メモ、先生口調、注釈、免責、言い訳、限界の列挙、一般的な予防線を公開文に書きません。二つの結果の差は具体的に並べます。根拠のない可能性表現や、説明を引き延ばす語尾を使わず、観測事実を簡潔に述べます。VERIFIED_SOURCE_FACTSに予測や見通しがある場合は、対象と期限を保って予測表現で語り、実績のように言い換えません。堅い用語は自然な会話の言葉に直します。",
 			"各セグメントに物語上の仕事を一つ持たせ、必要な事実だけを残します。問いにはすぐ答え、数字や具体例を続け、比喩で見える形にします。重複した事実と橋渡しを削り、結末では一つの構造か観測点を言い切ります。",
 			"この編集はsegments[].textの話し言葉だけを整えます。title、description、headline、subheadline、stats、出典、claim ledgerは変更しません。",
 			"入力と同じindexのセグメントを一つずつ返してください。セグメントを削除、追加、結合、分割、並べ替えせず、話し言葉だけを編集します。claimIdsは元のセグメントのまま維持されます。",
@@ -466,6 +532,10 @@ export function humanizeByosanDraft(
 		]),
 	];
 	assertSpeakableLines(publicLines);
+	assertForecastPhrasesSupported(
+		draft.claims,
+		publicLines.map(({ text }) => text).join(" "),
+	);
 	assertNoSourceNames(publicLines, sourceNames);
 	assertNoRepeatedNarrativeSegments(
 		segments.map((segment, index) => ({ index, text: segment.text })),
