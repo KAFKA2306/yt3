@@ -5,6 +5,7 @@ import path from "node:path";
 import fs from "fs-extra";
 import { google } from "googleapis";
 import { PublishAgent } from "../domain/agents/publish.js";
+import { humanityCompilationLabel } from "../domain/humanity_compilation_labels.js";
 import {
 	loadMusicConfig,
 	YOUTUBE_PLAYLIST_URL,
@@ -168,7 +169,7 @@ async function main(): Promise<void> {
 	} else {
 		fs.copyFileSync(videoPath, canonicalVideoPath);
 	}
-	const title = `作業用BGM｜${useCase}のオリジナル曲集【人類観測所】`;
+	const title = `作業用BGM｜${humanityCompilationLabel(useCase)}オリジナル曲集【人類観測所】`;
 	const description = fs.readFileSync(
 		path.join(outputDir, "description.txt"),
 		"utf8",
@@ -196,7 +197,7 @@ async function main(): Promise<void> {
 			metadata: {
 				title,
 				description,
-				tags: ["作業用BGM", "オリジナル曲", "人類観測所", useCase],
+				tags: ["作業用BGM", "オリジナル曲", "人類観測所"],
 			},
 		},
 		{ spaces: 2 },

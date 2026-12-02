@@ -1,6 +1,7 @@
 import path from "node:path";
 import fs from "fs-extra";
 import { google } from "googleapis";
+import { assertObjectiveMediaPublication } from "../domain/objective_qa_gate.js";
 import { generateVerticalShort } from "../domain/shorts.js";
 import {
 	assertYouTubeChannelMatchesProfile,
@@ -35,6 +36,48 @@ type ShortPublishState = {
 	replacement_short_video_id?: string;
 	superseded_short_video_ids?: string[];
 };
+
+function assertShortObjectiveQa(
+	runId: string,
+	generated: Awaited<ReturnType<typeof generateVerticalShort>>,
+): void {
+	const [domain] = runId.split("/");
+	if (
+		!(
+			["byosan_money", "humanity_observatory", "yawa_archive"] as string[]
+		).includes(domain ?? "")
+	) {
+		throw new Error(
+			`Objective Short QA does not recognize publication domain: ${domain ?? "missing"}`,
+		);
+	}
+	const generationFile = path.join(
+		path.dirname(generated.videoPath),
+		"generation.json",
+	);
+	if (!fs.existsSync(generationFile))
+		throw new Error(
+			"Objective Short QA requires generation.json with verified caption bounds.",
+		);
+	const generation = fs.readJsonSync(generationFile) as {
+		caption_layout?: {
+			text_bounds?: { x: number; y: number; width: number; height: number };
+			lines?: string[];
+		};
+		layout_contract?: { text_layout_verified?: boolean };
+	};
+	assertObjectiveMediaPublication({
+		videoPath: generated.videoPath,
+		domain: domain as "byosan_money" | "humanity_observatory" | "yawa_archive",
+		metadata: generated.metadata,
+		contentText: generation.caption_layout?.lines?.join("\n"),
+		short: true,
+		captionLayout: {
+			...generation.caption_layout,
+			layout_contract: generation.layout_contract,
+		},
+	});
+}
 
 function writeState(file: string, value: ShortPublishState): void {
 	fs.outputJsonSync(file, value, { spaces: 2 });
@@ -246,6 +289,7 @@ async function replaceVerifiedShort(input: {
 				`Shorts upload refused: 100 videos.insert attempts recorded for ${date} Pacific time`,
 			);
 		}
+		assertShortObjectiveQa(input.input.runId, input.generated);
 		state = {
 			...state,
 			phase: "REPLACEMENT_PRIVATE_UPLOAD_INTENT",
@@ -528,6 +572,7 @@ export async function publishShortForRun(input: {
 				`Shorts upload refused: ${attemptsToday} videos.insert attempts already recorded for ${date} Pacific time`,
 			);
 		}
+		assertShortObjectiveQa(input.runId, generated);
 		state = {
 			schema_version: 1,
 			phase: "PRIVATE_UPLOAD_INTENT",
