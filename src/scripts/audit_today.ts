@@ -1,6 +1,5 @@
 import fs from "node:fs/promises";
 import path from "node:path";
-import { sendAlert } from "../io/utils/discord.js";
 import {
 	findRunDirForDate,
 	getLatestPublishedChannelUrls,
@@ -222,17 +221,6 @@ function formatReport(report: AuditTodayReport): string {
 	return lines.join("\n");
 }
 
-async function notifyDiscord(report: AuditTodayReport): Promise<void> {
-	const summary = report.reports
-		.map((item) => {
-			const channelName = channelLabel(item.channel);
-			return `${channelName}: research=${item.research_done ? "✅" : "❌"}, video=${item.video_done ? "✅" : "❌"}, publish=${item.publish_done ? "✅" : "❌"}, audit=${item.audit_passed ? "✅" : "⚠️"}, evidence=${item.evidence_ready ? "✅" : "❌"}`;
-		})
-		.join("\n");
-
-	await sendAlert(`Audit Today ${report.today}\n${summary}`, "info");
-}
-
 async function main(): Promise<void> {
 	const latestChannelUrls = await getLatestPublishedChannelUrls();
 	const latestChannelUrlsByLabel = new Map(
@@ -259,7 +247,6 @@ async function main(): Promise<void> {
 	);
 
 	console.log(markdown);
-	await notifyDiscord(report);
 }
 
 main().catch((error: unknown) => {

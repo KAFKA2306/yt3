@@ -112,13 +112,6 @@ function queryEvolutionAnalyticsRowCount(): number {
 	}
 }
 
-function hasDiscordWebhookConfigured(): boolean {
-	const envPath = path.join(ROOT, ".env");
-	if (!fs.existsSync(envPath)) return false;
-	const text = fs.readFileSync(envPath, "utf8");
-	return /^DISCORD_WEBHOOK_URL=\S+/m.test(text);
-}
-
 function currentTokyoDate(): string {
 	const fmt = new Intl.DateTimeFormat("sv-SE", {
 		timeZone: "Asia/Tokyo",
@@ -381,21 +374,8 @@ function runTick(options?: {
 			},
 		},
 		{
-			id: "verify_discord_webhook_and_daily_recovery",
-			run: ({ questionLedger }) => {
-				// Auto-resolve obsolete standalone bot question: daily URL notifications use DISCORD_WEBHOOK_URL
-				resolveHumanQuestionObsolete(
-					questionLedger,
-					"systemd:yt3-discord.service",
-					"rotate_discord_token",
-					"Daily Discord notifications use DISCORD_WEBHOOK_URL webhook; standalone bot is not required",
-				);
-				if (!hasDiscordWebhookConfigured()) {
-					return {
-						status: "failed",
-						error: "DISCORD_WEBHOOK_URL is missing in repository root .env",
-					};
-				}
+			id: "verify_daily_publication_and_recovery",
+			run: () => {
 				const today = currentTokyoDate();
 				const byosanVerified = hasVerifiedRunToday("byosan", today);
 				const recoveryStatePath = path.join(
@@ -449,7 +429,7 @@ function runTick(options?: {
 				}
 				return {
 					status: "verified",
-					ref: `webhook=configured,byosan_verified_today=${byosanVerified}`,
+					ref: `byosan_verified_today=${byosanVerified}`,
 				};
 			},
 		},

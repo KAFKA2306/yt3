@@ -378,14 +378,12 @@ tasks:
       - docker rm -f voicevox-nemo || true
       - docker run -d --name voicevox-nemo --restart unless-stopped -p 50121:50021 voicevox/voicevox_engine:cpu-ubuntu20.04-latest
       - systemctl --user start yt3-aim.service
-      - systemctl --user start yt3-discord.service
 
   down:
     desc: "Stop local services"
     cmds:
       - docker stop voicevox-nemo || true
       - systemctl --user stop yt3-aim.service || true
-      - systemctl --user stop yt3-discord.service || true
 
   serve:
     desc: "Start the dashboard and API server"

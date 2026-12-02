@@ -168,9 +168,6 @@ export interface AppConfig {
 			default_tags: string[];
 			category_id: number;
 			default_visibility: string;
-			discord_notifications: {
-				publish_start: boolean;
-			};
 		};
 		twitter?: { enabled: boolean };
 	};
@@ -221,15 +218,6 @@ export interface AppConfig {
 	};
 	mcp: McpConfig;
 	design_tokens: DesignTokens;
-	news_bot?: {
-		token_env: string;
-		command_name: string;
-		command_description: string;
-		starter_template: string;
-		response_template: string;
-		thread_prefix: string;
-		thread_message: string;
-	};
 	public_url?: string;
 	daily_publish?: {
 		timezone: string;

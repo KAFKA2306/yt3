@@ -61,10 +61,8 @@ Every test file under `tests/` runs in `check:merge`. These areas were reviewed 
 | Byosan preflight (ffmpeg, node dependencies, Python runtime, VOICEVOX) | removed | no publication-facing output depends on it; each dependency fails at its point of use. `tests/byosan_preflight.test.ts` and `tests/byosan_deps_preflight.test.ts` deleted |
 | Byosan authenticity heuristics (scene kind runs, generic ratio, history similarity, comparison counts, verification roles) | removed | editorial heuristics, not gates. Only unresolved scene claims and third-party URLs fail the audit (`tests/byosan_authenticity_audit.test.ts`) |
 | Byosan figure values matched against the script | removed | the figures still come from the explanation; only unsourced numbers are checked (`tests/byosan_spec_validation.test.ts`) |
-| Discord bot failure exit codes | added | `tests/discord_exit_codes.test.ts`: authentication failures exit 78 (systemd does not restart), network failures exit 1 |
 | Overlay layout bounds | added | `tests/layout_bounds.test.ts`: height ratio and anchor placement used by rendered overlays |
-| Publish start/complete Discord notices | not kept | message text only; publish gating is covered by `tests/publish_contract.test.ts` and `tests/publication_state.test.ts` |
-| Discord webhook 429 suppression | not kept | notification delivery only; no publication or data effect |
+| Operational failure visibility | kept | `tests/ops_failure_visibility.test.ts`: YouTube QA/verification/receipts remain independent of notifications, and pipeline/service failures propagate nonzero status |
 | Active run discovery | removed | the module had no callers in the repository, so the module and its test were deleted |
 | Repository structure, documentation, KPI plan, config-shape, and source-policy checks | removed | structure rules (root allowlist, ADR index, doc path references, Taskfile/doc contract, KPI plan traceability, hardcode and source-registry coverage) no longer block merges; their scripts, configs, and tests were deleted |
 
