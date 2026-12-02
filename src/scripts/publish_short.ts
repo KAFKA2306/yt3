@@ -33,6 +33,25 @@ function writeState(file: string, value: ShortPublishState): void {
 	fs.outputJsonSync(file, value, { spaces: 2 });
 }
 
+export function canReuseVerifiedShortState(
+	state: Pick<
+		ShortPublishState,
+		"phase" | "run_id" | "main_video_id" | "short_video_id"
+	> | null,
+	runId: string,
+	mainVideoId: string,
+): state is Pick<
+	ShortPublishState,
+	"phase" | "run_id" | "main_video_id" | "short_video_id"
+> & { phase: "VERIFIED"; short_video_id: string } {
+	return Boolean(
+		state?.phase === "VERIFIED" &&
+			state.run_id === runId &&
+			state.main_video_id === mainVideoId &&
+			state.short_video_id,
+	);
+}
+
 function quotaDate(date: Date): string {
 	return new Intl.DateTimeFormat("en-CA", {
 		timeZone: "America/Los_Angeles",
@@ -153,14 +172,70 @@ export async function publishShortForRun(input: {
 	}
 	const publishDir = path.join(input.runDir, "shorts");
 	const stateFile = path.join(publishDir, "publish_state.json");
+	const existing = fs.existsSync(stateFile)
+		? (fs.readJsonSync(stateFile) as ShortPublishState)
+		: null;
+	if (
+		existing &&
+		(existing.main_video_id !== input.mainVideoId ||
+			existing.run_id !== input.runId)
+	) {
+		throw new Error(
+			"Existing Shorts state references a different run or full episode; refusing another insert",
+		);
+	}
+	if (canReuseVerifiedShortState(existing, input.runId, input.mainVideoId)) {
+		const shortVideoId = existing.short_video_id;
+		if (!shortVideoId) {
+			throw new Error("Verified Shorts state is missing its video ID");
+		}
+		const { profile, auth } = await createYouTubeOAuthClient(input.profileName);
+		await assertYouTubeChannelMatchesProfile(auth, profile);
+		const youtube = google.youtube({ version: "v3", auth });
+		const mainRemote = (
+			await youtube.videos.list({
+				part: ["snippet", "status"],
+				id: [input.mainVideoId],
+			})
+		).data.items?.[0];
+		if (
+			!mainRemote ||
+			mainRemote.snippet?.channelId !== profile.expectedChannelId ||
+			mainRemote.status?.privacyStatus !== "public"
+		) {
+			console.warn(
+				`[SHORTS_SKIPPED] full episode is not currently public: ${input.runId}`,
+			);
+			return { status: "SKIPPED" };
+		}
+		const shortVisibility = await ensureYouTubeVideoVisibility(
+			auth,
+			shortVideoId,
+			"public",
+		);
+		if (shortVisibility.channel_id !== profile.expectedChannelId) {
+			throw new Error("Verified Short belongs to a different YouTube channel");
+		}
+		await updateFullEpisodeDescription(
+			youtube,
+			input.mainVideoId,
+			shortVideoId,
+		);
+		writeState(stateFile, {
+			...existing,
+			updated_at: new Date().toISOString(),
+			crosslink_full_episode: true,
+		});
+		console.log(
+			`[SHORTS_VERIFIED] run=${input.runId} video_id=${shortVideoId} full_episode=${input.mainVideoId}`,
+		);
+		return { status: "ALREADY_PUBLISHED", shortVideoId };
+	}
 	const generated = await generateVerticalShort({
 		runId: input.runId,
 		runDir: input.runDir,
 		mainVideoId: input.mainVideoId,
 	});
-	const existing = fs.existsSync(stateFile)
-		? (fs.readJsonSync(stateFile) as ShortPublishState)
-		: null;
 	if (
 		existing &&
 		(existing.artifact_sha256 !== generated.artifactSha256 ||
