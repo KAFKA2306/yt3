@@ -12,6 +12,29 @@ import {
 } from "../io/utils/stability.js";
 import { publishShortForRun } from "./publish_short.js";
 
+export async function publishRequiredPublicShort(input: {
+	profileName: "byosan" | "yawa" | "humanity";
+	runId: string;
+	runDir: string;
+	mainPublication: { video_id?: string; privacy_status?: string };
+	publishShort?: typeof publishShortForRun;
+}): Promise<string> {
+	const mainVideoId = input.mainPublication.video_id?.trim();
+	if (!mainVideoId || input.mainPublication.privacy_status !== "public") {
+		throw new Error("Full episode is not verified public");
+	}
+	const result = await (input.publishShort ?? publishShortForRun)({
+		profileName: input.profileName,
+		runId: input.runId,
+		runDir: input.runDir,
+		mainVideoId,
+	});
+	if (result.status === "SKIPPED" || !result.shortVideoId) {
+		throw new Error("Short publication did not produce a video ID");
+	}
+	return result.shortVideoId;
+}
+
 function canonicalRunId(rawRunId: string, bucket: string): string {
 	const runId = rawRunId.includes("/") ? rawRunId : `${bucket}/${rawRunId}`;
 	const [domain, name, ...rest] = runId.split("/");
@@ -63,7 +86,10 @@ async function main() {
 			profile.profileName === "humanity"
 				? profile.profileName
 				: undefined;
-		if (product && results.youtube?.video_id) {
+		if (product) {
+			if (!results.youtube?.video_id) {
+				throw new Error("Full YouTube publication returned no video ID");
+			}
 			try {
 				await recordVerifiedEvolutionRun({
 					bucket: profile.bucket,
@@ -77,24 +103,12 @@ async function main() {
 					`[EVOLUTION_TRACKING_UNAVAILABLE] run=${runId} error=${trackingError instanceof Error ? trackingError.message : String(trackingError)}`,
 				);
 			}
-			if (results.youtube.privacy_status === "public") {
-				try {
-					await publishShortForRun({
-						profileName: product,
-						runId,
-						runDir: store.runDir,
-						mainVideoId: results.youtube.video_id,
-					});
-				} catch (shortError) {
-					console.warn(
-						`[SHORTS_UNAVAILABLE] full episode remains VERIFIED; run=${runId} error=${shortError instanceof Error ? shortError.message : String(shortError)}`,
-					);
-				}
-			} else {
-				console.info(
-					`[SHORTS_SKIPPED] full episode is not public; run=${runId} visibility=${results.youtube.privacy_status}`,
-				);
-			}
+			await publishRequiredPublicShort({
+				profileName: product,
+				runId,
+				runDir: store.runDir,
+				mainPublication: results.youtube,
+			});
 		}
 		if (product) await syncRunIsolated(product, runId.split("/")[1] ?? runId);
 	} catch (error) {
@@ -127,7 +141,9 @@ async function main() {
 	}
 }
 
-main().catch((error) => {
-	console.error(error instanceof Error ? error.message : error);
-	process.exit(1);
-});
+if (import.meta.main) {
+	main().catch((error) => {
+		console.error(error instanceof Error ? error.message : error);
+		process.exit(1);
+	});
+}

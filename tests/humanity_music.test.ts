@@ -1,6 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
-	alignJizuraOpeningHookToLyrics,
+	alignJizuraMarkersToLyrics,
 	ConfigSchema,
 	type GenerationRow,
 	HumanityJizuraPlanSchema,
@@ -151,22 +151,47 @@ describe("song-specific JIZURA arc", () => {
 				opening_hook: "カーテンの先に朝が来る",
 			},
 		};
-		const aligned = alignJizuraOpeningHookToLyrics(
+		const aligned = alignJizuraMarkersToLyrics(
 			mismatchedPlan,
-			"カーテンの端が　朝に揺れる\n湯を沸かす音",
+			"カーテンの端が　朝に揺れる\n湯を沸かす音\n今日のわたしが笑う",
 		);
 		expect(aligned.plan.visual_arc.opening_hook).toBe(
 			"カーテンの端が　朝に揺れる",
 		);
-		expect(aligned.adjustment).toEqual({
-			from: "カーテンの先に朝が来る",
-			to: "カーテンの端が　朝に揺れる",
+		expect(aligned.adjustments).toEqual([
+			{
+				field: "opening_hook",
+				from: "カーテンの先に朝が来る",
+				to: "カーテンの端が　朝に揺れる",
+			},
+		]);
+		const clueWithSceneDirection = HumanityJizuraPlanSchema.parse({
+			...plan,
+			visual_arc: {
+				...plan.visual_arc,
+				clue_lyric: "「湯を沸かす音」で湯気が立つ",
+			},
 		});
-		const matched = alignJizuraOpeningHookToLyrics(
-			parsedPlan,
-			"カーテンの端が　朝に揺れる",
+		const alignedClue = alignJizuraMarkersToLyrics(
+			clueWithSceneDirection,
+			"カーテンの端が　朝に揺れる\n湯を沸かす音\n今日のわたしが笑う",
 		);
-		expect(matched.adjustment).toBeUndefined();
+		expect(alignedClue.plan.visual_arc.clue_lyric).toBe("湯を沸かす音");
+		expect(alignedClue.adjustments).toEqual([
+			{
+				field: "clue_lyric",
+				from: "「湯を沸かす音」で湯気が立つ",
+				to: "湯を沸かす音",
+			},
+		]);
+		const matched = alignJizuraMarkersToLyrics(
+			parsedPlan,
+			"カーテンの端が　朝に揺れる\n湯を沸かす音\n今日のわたしが笑う",
+		);
+		expect(matched.adjustments).toEqual([]);
+		expect(() => alignJizuraMarkersToLyrics(parsedPlan, "別の歌詞")).toThrow(
+			"JIZURA clue_lyric marker is absent from lyrics",
+		);
 		expect(() =>
 			HumanityJizuraPlanSchema.parse({
 				...plan,

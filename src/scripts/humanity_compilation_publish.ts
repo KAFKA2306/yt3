@@ -123,7 +123,11 @@ async function main(): Promise<void> {
 	const compileArgs = Object.entries(args).map(
 		([key, value]) => `--${key}=${value}`,
 	);
-	run("bun", ["src/scripts/humanity_compilation.ts", ...compileArgs]);
+	run("bun", [
+		"src/scripts/humanity_compilation.ts",
+		"--prepare-only",
+		...compileArgs,
+	]);
 
 	const outputName = `${date}-${useCase}${mood ? `-${mood}` : ""}`;
 	const outputDir = path.join(

@@ -196,12 +196,12 @@ describe("byosan daily publish", () => {
 		expect(readyRecord(root).status).toBe("PREPARE_FAILED");
 	});
 
-	test("blocks a same-date retry while a publish attempt is in flight or recorded as published", async () => {
-		for (const status of ["PUBLISH_ATTEMPTED", "PUBLISHED"]) {
+	test("blocks a same-date retry when an attempt has no verified public upload", async () => {
+		{
 			const root = await makeRoot();
 			fs.outputJsonSync(path.join(publishDir(root), "ready.json"), {
 				run_id: RUN_ID,
-				status,
+				status: "PUBLISH_ATTEMPTED",
 				recorded_at: NOW_JST_NEXT_DAY.toISOString(),
 			});
 			const runner = recordingRunner(
@@ -214,6 +214,40 @@ describe("byosan daily publish", () => {
 			);
 			expect(runner.calls).toEqual([]);
 		}
+	});
+
+	test("resumes an attempted run after full upload verification to retry its companion Short", async () => {
+		const root = await makeRoot();
+		fs.outputJsonSync(path.join(publishDir(root), "ready.json"), {
+			run_id: RUN_ID,
+			status: "PUBLISH_ATTEMPTED",
+			recorded_at: NOW_JST_NEXT_DAY.toISOString(),
+		});
+		writeReceipt(root);
+		const runner = recordingRunner(() => ({ status: 0, output: "" }), root);
+
+		runByosanPublishDaily(deps(root, runner.runTask));
+
+		expect(runner.calls).toEqual([["publish", "PROFILE=byosan", "--", RUN_ID]]);
+		expect(readyRecord(root).status).toBe("PUBLISHED");
+	});
+
+	test("blocks a same-date retry after completion was recorded as published", async () => {
+		const root = await makeRoot();
+		fs.outputJsonSync(path.join(publishDir(root), "ready.json"), {
+			run_id: RUN_ID,
+			status: "PUBLISHED",
+			recorded_at: NOW_JST_NEXT_DAY.toISOString(),
+		});
+		const runner = recordingRunner(
+			() => ({ status: 0, output: preparedOutput() }),
+			root,
+		);
+
+		expect(() => runByosanPublishDaily(deps(root, runner.runTask))).toThrow(
+			"SAME_DATE_RETRY_BLOCKED",
+		);
+		expect(runner.calls).toEqual([]);
 	});
 
 	test("holds publication without calling publish when publish_approved is false", async () => {

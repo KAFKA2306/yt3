@@ -64,7 +64,7 @@ tasks:
 
   humanity:compilation:prepare-only:
     desc: "Explicitly prepare a non-publishing Humanity compilation (CLI_ARGS: --use-case=q1_action_boost|q2_focus_boost|q3_daily_flow|q4_night_reset --date=YYYY-MM-DD [--count=3] [--mood=calm] [--out=/path])"
-    cmds: ["bun src/scripts/humanity_compilation.ts {{.CLI_ARGS}}"]
+    cmds: ["bun src/scripts/humanity_compilation.ts --prepare-only {{.CLI_ARGS}}"]
 
   humanity:compilation:publish:
     desc: "Prepare, publish publicly, verify, and record a Humanity compilation (CLI_ARGS: --use-case=q1_action_boost|q2_focus_boost|q3_daily_flow|q4_night_reset --date=YYYY-MM-DD [--count=3] [--mood=calm])"
