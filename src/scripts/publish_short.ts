@@ -17,6 +17,10 @@ type ShortPublishState = {
 		| "PRIVATE_UPLOAD_INTENT"
 		| "UNCERTAIN_REMOTE_COMMIT"
 		| "PRIVATE_UPLOADED"
+		| "REPLACEMENT_PRIVATE_UPLOAD_INTENT"
+		| "UNCERTAIN_REPLACEMENT_COMMIT"
+		| "REPLACEMENT_PRIVATE_UPLOADED"
+		| "REPLACEMENT_PUBLIC"
 		| "VERIFIED";
 	updated_at: string;
 	quota_date: string;
@@ -27,6 +31,9 @@ type ShortPublishState = {
 	channel_id?: string;
 	failure_reason?: string;
 	crosslink_full_episode?: boolean;
+	supersedes_short_video_id?: string;
+	replacement_short_video_id?: string;
+	superseded_short_video_ids?: string[];
 };
 
 function writeState(file: string, value: ShortPublishState): void {
@@ -34,12 +41,16 @@ function writeState(file: string, value: ShortPublishState): void {
 }
 
 export function canReuseVerifiedShortState(
-	state: Pick<
-		ShortPublishState,
-		"phase" | "run_id" | "main_video_id" | "short_video_id"
-	> | null,
+	state:
+		| (Pick<
+				ShortPublishState,
+				"phase" | "run_id" | "main_video_id" | "short_video_id"
+		  > &
+				Partial<Pick<ShortPublishState, "artifact_sha256">>)
+		| null,
 	runId: string,
 	mainVideoId: string,
+	artifactSha256?: string,
 ): state is Pick<
 	ShortPublishState,
 	"phase" | "run_id" | "main_video_id" | "short_video_id"
@@ -48,6 +59,8 @@ export function canReuseVerifiedShortState(
 		state?.phase === "VERIFIED" &&
 			state.run_id === runId &&
 			state.main_video_id === mainVideoId &&
+			(artifactSha256 === undefined ||
+				state.artifact_sha256 === artifactSha256) &&
 			state.short_video_id,
 	);
 }
@@ -118,8 +131,14 @@ async function updateFullEpisodeDescription(
 	}
 	const link = `ショート動画: https://www.youtube.com/shorts/${shortVideoId}`;
 	const existing = current.description ?? "";
-	if (existing.includes(link)) return;
-	const description = `${existing.trim()}\n\n${link}`.trim();
+	const withoutShortLinks = existing
+		.replace(
+			/\n*ショート動画: https:\/\/www\.youtube\.com\/shorts\/[A-Za-z0-9_-]+/g,
+			"",
+		)
+		.trim();
+	const description = `${withoutShortLinks}\n\n${link}`.trim();
+	if (existing === description) return;
 	if (description.length > 5000) {
 		throw new Error(
 			"Full episode description has no room for the Shorts cross-link",
@@ -142,11 +161,203 @@ async function updateFullEpisodeDescription(
 	const verified = (
 		await youtube.videos.list({ part: ["snippet"], id: [fullVideoId] })
 	).data.items?.[0]?.snippet?.description;
-	if (!verified?.includes(link)) {
+	const links =
+		(verified ?? "").match(
+			/ショート動画: https:\/\/www\.youtube\.com\/shorts\/[A-Za-z0-9_-]+/g,
+		) ?? [];
+	if (links.length !== 1 || links[0] !== link) {
 		throw new Error(
-			"Full episode Shorts cross-link failed read-back verification",
+			"Full episode Shorts cross-link failed unique read-back verification",
 		);
 	}
+}
+
+async function replaceVerifiedShort(input: {
+	profileName: YouTubeProfileName;
+	input: { runId: string; runDir: string; mainVideoId: string };
+	stateFile: string;
+	previous: ShortPublishState;
+	generated: Awaited<ReturnType<typeof generateVerticalShort>>;
+}): Promise<{ status: "PUBLISHED"; shortVideoId: string }> {
+	const { profile, auth } = await createYouTubeOAuthClient(input.profileName);
+	await assertYouTubeChannelMatchesProfile(auth, profile);
+	const youtube = google.youtube({ version: "v3", auth });
+	const mainRemote = (
+		await youtube.videos.list({
+			part: ["snippet", "status"],
+			id: [input.input.mainVideoId],
+		})
+	).data.items?.[0];
+	if (
+		!mainRemote ||
+		mainRemote.snippet?.channelId !== profile.expectedChannelId ||
+		mainRemote.status?.privacyStatus !== "public"
+	) {
+		throw new Error(
+			"Replacement Short requires its matching public full episode",
+		);
+	}
+	const oldShortId =
+		input.previous.supersedes_short_video_id ?? input.previous.short_video_id;
+	if (!oldShortId)
+		throw new Error("Replacement state has no previous Short ID");
+	const oldRemote = (
+		await youtube.videos.list({ part: ["snippet", "status"], id: [oldShortId] })
+	).data.items?.[0];
+	if (
+		!oldRemote ||
+		oldRemote.snippet?.channelId !== profile.expectedChannelId ||
+		!(
+			oldRemote.status?.privacyStatus === "public" ||
+			(input.previous.phase === "REPLACEMENT_PUBLIC" &&
+				oldRemote.status?.privacyStatus === "private")
+		)
+	) {
+		throw new Error(
+			"Previous Short must be verified public on the expected channel",
+		);
+	}
+
+	let state = input.previous;
+	let newShortId = state.replacement_short_video_id;
+	if (
+		state.phase !== "VERIFIED" &&
+		state.artifact_sha256 !== input.generated.artifactSha256
+	) {
+		throw new Error(
+			"Replacement artifact changed during an unresolved replacement",
+		);
+	}
+	if (state.phase === "VERIFIED") {
+		if (state.artifact_sha256 === input.generated.artifactSha256) {
+			throw new Error(
+				"Replacement requested for the already verified artifact",
+			);
+		}
+		const date = quotaDate(new Date());
+		if (countTodayVideoInsertAttempts(date) >= 100) {
+			throw new Error(
+				`Shorts upload refused: 100 videos.insert attempts recorded for ${date} Pacific time`,
+			);
+		}
+		state = {
+			...state,
+			phase: "REPLACEMENT_PRIVATE_UPLOAD_INTENT",
+			updated_at: new Date().toISOString(),
+			artifact_sha256: input.generated.artifactSha256,
+			supersedes_short_video_id: oldShortId,
+			replacement_short_video_id: undefined,
+			failure_reason: undefined,
+		};
+		writeState(input.stateFile, state);
+		try {
+			const response = await youtube.videos.insert({
+				part: ["snippet", "status"],
+				requestBody: {
+					snippet: {
+						title: input.generated.metadata.title,
+						description: input.generated.metadata.description,
+						tags: input.generated.metadata.tags,
+						categoryId: mainRemote.snippet?.categoryId ?? "24",
+					},
+					status: { privacyStatus: "private" },
+				},
+				media: { body: fs.createReadStream(input.generated.videoPath) },
+			});
+			newShortId = response.data.id ?? undefined;
+			if (
+				!newShortId ||
+				response.data.snippet?.channelId !== profile.expectedChannelId ||
+				response.data.status?.privacyStatus !== "private"
+			) {
+				state = {
+					...state,
+					phase: "UNCERTAIN_REPLACEMENT_COMMIT",
+					updated_at: new Date().toISOString(),
+					replacement_short_video_id: newShortId,
+					failure_reason:
+						"Replacement videos.insert did not verify private identity",
+				};
+				writeState(input.stateFile, state);
+				throw new Error(state.failure_reason);
+			}
+			state = {
+				...state,
+				phase: "REPLACEMENT_PRIVATE_UPLOADED",
+				updated_at: new Date().toISOString(),
+				replacement_short_video_id: newShortId,
+			};
+			writeState(input.stateFile, state);
+		} catch (error) {
+			if (state.phase === "REPLACEMENT_PRIVATE_UPLOAD_INTENT") {
+				state = {
+					...state,
+					phase: "UNCERTAIN_REPLACEMENT_COMMIT",
+					updated_at: new Date().toISOString(),
+					failure_reason:
+						error instanceof Error ? error.message : String(error),
+				};
+				writeState(input.stateFile, state);
+			}
+			throw error;
+		}
+	}
+	if (
+		!newShortId ||
+		state.phase === "UNCERTAIN_REPLACEMENT_COMMIT" ||
+		state.phase === "REPLACEMENT_PRIVATE_UPLOAD_INTENT"
+	) {
+		throw new Error(
+			"Replacement upload has unresolved remote commit; refusing another videos.insert",
+		);
+	}
+	if (state.phase !== "REPLACEMENT_PUBLIC") {
+		const newVisibility = await ensureYouTubeVideoVisibility(
+			auth,
+			newShortId,
+			"public",
+		);
+		if (newVisibility.channel_id !== profile.expectedChannelId) {
+			throw new Error(
+				"Replacement Short belongs to a different YouTube channel",
+			);
+		}
+		state = {
+			...state,
+			phase: "REPLACEMENT_PUBLIC",
+			updated_at: new Date().toISOString(),
+		};
+		writeState(input.stateFile, state);
+	}
+	await updateFullEpisodeDescription(
+		youtube,
+		input.input.mainVideoId,
+		newShortId,
+	);
+	const oldVisibility = await ensureYouTubeVideoVisibility(
+		auth,
+		oldShortId,
+		"private",
+	);
+	if (oldVisibility.channel_id !== profile.expectedChannelId) {
+		throw new Error("Previous Short belongs to a different YouTube channel");
+	}
+	state = {
+		...state,
+		phase: "VERIFIED",
+		updated_at: new Date().toISOString(),
+		short_video_id: newShortId,
+		channel_id: profile.expectedChannelId,
+		superseded_short_video_ids: Array.from(
+			new Set([...(state.superseded_short_video_ids ?? []), oldShortId]),
+		),
+		crosslink_full_episode: true,
+		failure_reason: undefined,
+	};
+	delete state.replacement_short_video_id;
+	delete state.supersedes_short_video_id;
+	writeState(input.stateFile, state);
+	return { status: "PUBLISHED", shortVideoId: newShortId };
 }
 
 export async function publishShortForRun(input: {
@@ -184,7 +395,48 @@ export async function publishShortForRun(input: {
 			"Existing Shorts state references a different run or full episode; refusing another insert",
 		);
 	}
-	if (canReuseVerifiedShortState(existing, input.runId, input.mainVideoId)) {
+	const generated = await generateVerticalShort({
+		runId: input.runId,
+		runDir: input.runDir,
+		mainVideoId: input.mainVideoId,
+	});
+	if (
+		existing?.phase === "VERIFIED" &&
+		existing.artifact_sha256 !== generated.artifactSha256
+	) {
+		return replaceVerifiedShort({
+			profileName: input.profileName,
+			input,
+			stateFile,
+			previous: existing,
+			generated,
+		});
+	}
+	if (
+		existing &&
+		[
+			"REPLACEMENT_PRIVATE_UPLOAD_INTENT",
+			"UNCERTAIN_REPLACEMENT_COMMIT",
+			"REPLACEMENT_PRIVATE_UPLOADED",
+			"REPLACEMENT_PUBLIC",
+		].includes(existing.phase)
+	) {
+		return replaceVerifiedShort({
+			profileName: input.profileName,
+			input,
+			stateFile,
+			previous: existing,
+			generated,
+		});
+	}
+	if (
+		canReuseVerifiedShortState(
+			existing,
+			input.runId,
+			input.mainVideoId,
+			generated.artifactSha256,
+		)
+	) {
 		const shortVideoId = existing.short_video_id;
 		if (!shortVideoId) {
 			throw new Error("Verified Shorts state is missing its video ID");
@@ -231,11 +483,6 @@ export async function publishShortForRun(input: {
 		);
 		return { status: "ALREADY_PUBLISHED", shortVideoId };
 	}
-	const generated = await generateVerticalShort({
-		runId: input.runId,
-		runDir: input.runDir,
-		mainVideoId: input.mainVideoId,
-	});
 	if (
 		existing &&
 		(existing.artifact_sha256 !== generated.artifactSha256 ||

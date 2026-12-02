@@ -2,7 +2,11 @@ import { describe, expect, test } from "bun:test";
 import os from "node:os";
 import path from "node:path";
 import fs from "fs-extra";
-import { buildShortMetadata, shortCaptionHook } from "../src/domain/shorts.js";
+import {
+	buildShortMetadata,
+	layoutShortHook,
+	shortCaptionHook,
+} from "../src/domain/shorts.js";
 
 describe("daily Shorts metadata and hook", () => {
 	test("keeps the title bounded and links the full episode in the Short description", () => {
@@ -33,5 +37,42 @@ describe("daily Shorts metadata and hook", () => {
 		} finally {
 			fs.removeSync(dir);
 		}
+	});
+
+	test("wraps edge-length hook text inside the horizontal safe margins", () => {
+		const layout = layoutShortHook("あ".repeat(32));
+		expect(layout.lines.map((line) => Array.from(line).length)).toEqual([
+			18, 14,
+		]);
+		expect(layout.box.x).toBeGreaterThanOrEqual(70);
+		expect(layout.box.x + layout.box.width).toBeLessThanOrEqual(940);
+	});
+
+	test("keeps the hook below the top chrome and above bottom UI overlap", () => {
+		const layout = layoutShortHook("改札の音が 背中で遠い");
+		expect(layout.box.y).toBeGreaterThanOrEqual(150);
+		expect(layout.box.y + layout.box.height).toBeLessThanOrEqual(1500);
+		expect(layout.source_viewport.x).toBeGreaterThanOrEqual(
+			layout.safe_zone.left,
+		);
+		expect(
+			layout.source_viewport.x + layout.source_viewport.width,
+		).toBeLessThanOrEqual(layout.safe_zone.right);
+		expect(
+			layout.source_viewport.y + layout.source_viewport.height,
+		).toBeLessThanOrEqual(layout.safe_zone.bottom);
+	});
+
+	test("fails closed for hook text that would need more than two wrapped lines", () => {
+		expect(() => layoutShortHook("あ".repeat(37))).toThrow(
+			"SHORT_HOOK_LAYOUT_TOO_MANY_LINES",
+		);
+	});
+
+	test("rejects empty and control-character hook text before rendering", () => {
+		expect(() => layoutShortHook("  ")).toThrow("SHORT_HOOK_LAYOUT_EMPTY");
+		expect(() => layoutShortHook("first\u0000second")).toThrow(
+			"SHORT_HOOK_LAYOUT_CONTROL_CHARACTER",
+		);
 	});
 });
