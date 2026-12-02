@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
 import path from "node:path";
 import fs from "fs-extra";
+import { humanityCompilationLabel } from "../domain/humanity_compilation_labels.js";
 import {
 	loadMusicConfig,
 	parseHumanityUseCases,
@@ -289,7 +290,7 @@ async function main(): Promise<void> {
 	const chapterFile = path.join(stageDir, "chapters.txt");
 	fs.writeFileSync(chapterFile, chapters.join("\n"));
 	const description = [
-		`人類観測所オリジナル曲 | ${useCase}${mood ? ` / ${mood}` : ""}`,
+		`人類観測所オリジナル曲｜${humanityCompilationLabel(useCase)}${mood ? `・${mood}` : ""}`,
 		"",
 		`プレイリスト: ${playlistUrl}`,
 		"",

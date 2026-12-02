@@ -391,6 +391,10 @@ tasks:
     desc: "Start the dashboard and API server"
     cmds: ["bun src/server.ts"]
 
+  review:serve:
+    desc: "Start the mobile review queue on 127.0.0.1:8787 by default; non-loopback binding requires YT3_REVIEW_TOKEN (32+ chars)"
+    cmds: ["bun src/scripts/review_server.ts"]
+
   check:merge:fast:
     desc: "Run the fast deterministic PR merge gate"
     cmds: ["bun run check:merge:fast"]
