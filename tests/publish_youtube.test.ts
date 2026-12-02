@@ -1,4 +1,5 @@
 import { describe, expect, test } from "bun:test";
+import { canReuseVerifiedShortState } from "../src/scripts/publish_short.js";
 import { publishRequiredPublicShort } from "../src/scripts/publish_youtube.js";
 
 const base = {
@@ -9,6 +10,40 @@ const base = {
 };
 
 describe("canonical full episode and Short delivery", () => {
+	test("reuses an already verified remote Short when local regeneration changes its hash", () => {
+		expect(
+			canReuseVerifiedShortState(
+				{
+					phase: "VERIFIED",
+					run_id: "byosan_money/2026-12-02-daily-1412",
+					main_video_id: "full123",
+					short_video_id: "short123",
+				},
+				"byosan_money/2026-12-02-daily-1412",
+				"full123",
+			),
+		).toBe(true);
+	});
+
+	test("does not reuse a Short for a different run or full episode", () => {
+		const state = {
+			phase: "VERIFIED" as const,
+			run_id: "byosan_money/2026-12-02-daily-1412",
+			main_video_id: "full123",
+			short_video_id: "short123",
+		};
+		expect(
+			canReuseVerifiedShortState(
+				state,
+				"byosan_money/2026-12-02-daily-1412",
+				"other-full",
+			),
+		).toBe(false);
+		expect(canReuseVerifiedShortState(state, "other-run", "full123")).toBe(
+			false,
+		);
+	});
+
 	test("accepts only a published Short with its YouTube ID", async () => {
 		const result = await publishRequiredPublicShort({
 			...base,
