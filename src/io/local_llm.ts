@@ -2,7 +2,7 @@ import { spawnSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import { z } from "zod";
-import { loadEnvFile } from "./utils/env.js";
+import { readEnvFile } from "./utils/env.js";
 
 const LOCAL_LLM_REQUEST = path.join(
 	process.cwd(),
@@ -32,7 +32,7 @@ function command(commandName: string, args: string[], input?: string): string {
 }
 
 function invokeLocalProcess(
-	settings: { baseUrl: string; model: string },
+	settings: { apiKey: string; baseUrl: string; model: string },
 	input: {
 		name: string;
 		prompt: string;
@@ -54,6 +54,7 @@ function invokeLocalProcess(
 			url: `${settings.baseUrl}/v1/chat/completions`,
 			base_url: settings.baseUrl,
 			model: settings.model,
+			api_key: settings.apiKey,
 			prompt: input.prompt,
 			schema: JSON.parse(input.jsonSchema),
 			name: input.name,
@@ -99,12 +100,19 @@ export function extractLocalJson(raw: string): unknown {
 	throw new Error("Local LLM returned incomplete JSON");
 }
 
-function loadLocalConfig() {
-	loadEnvFile(path.join(os.homedir(), ".config/local-llm/active.env"));
-	const rawUrl = process.env.LOCAL_LLM_URL?.trim() || "http://127.0.0.1:8080";
+export function resolveLocalConfig(
+	activeEnv: Record<string, string>,
+	inheritedEnv: NodeJS.ProcessEnv = process.env,
+) {
+	const envValue = (key: string): string => {
+		const value = Object.hasOwn(activeEnv, key)
+			? activeEnv[key]
+			: inheritedEnv[key];
+		return value?.trim() ?? "";
+	};
+	const rawUrl = envValue("LOCAL_LLM_URL") || "http://127.0.0.1:8080";
 	const parsed = new URL(rawUrl);
-	const configuredPort =
-		parsed.port || process.env.LOCAL_LLM_PORT?.trim() || "8080";
+	const configuredPort = parsed.port || envValue("LOCAL_LLM_PORT") || "8080";
 	if (
 		parsed.protocol !== "http:" ||
 		parsed.hostname !== "127.0.0.1" ||
@@ -119,9 +127,25 @@ function loadLocalConfig() {
 	}
 	parsed.port = configuredPort;
 	return {
+		apiKey: envValue("LOCAL_LLM_API_KEY"),
 		baseUrl: parsed.toString().replace(/\/$/, "").replace(/\/v1$/, ""),
-		model: process.env.LOCAL_LLM_ALIAS?.trim() || "Bonsai 2.5",
+		model: envValue("LOCAL_LLM_ALIAS") || "Bonsai 2.5",
 	};
+}
+
+function loadLocalConfig() {
+	const activeEnv = readEnvFile(
+		path.join(os.homedir(), ".config/local-llm/active.env"),
+	);
+	return resolveLocalConfig(activeEnv);
+}
+
+function invokeLocalJsonTextWithSettings(
+	settings: ReturnType<typeof loadLocalConfig>,
+	input: { name: string; prompt: string; jsonSchema: string },
+): string {
+	const raw = invokeLocalProcess(settings, input);
+	return JSON.stringify(extractLocalJson(raw));
 }
 
 export function invokeLocalJsonText(input: {
@@ -130,8 +154,7 @@ export function invokeLocalJsonText(input: {
 	jsonSchema: string;
 }): string {
 	const settings = loadLocalConfig();
-	const raw = invokeLocalProcess(settings, input);
-	return JSON.stringify(extractLocalJson(raw));
+	return invokeLocalJsonTextWithSettings(settings, input);
 }
 
 export function invokeLocalStructured<T>(input: LocalLlmInput<T>): {
@@ -143,7 +166,7 @@ export function invokeLocalStructured<T>(input: LocalLlmInput<T>): {
 	const settings = loadLocalConfig();
 	const value = input.schema.parse(
 		extractLocalJson(
-			invokeLocalJsonText({
+			invokeLocalJsonTextWithSettings(settings, {
 				name: input.name,
 				prompt: input.prompt,
 				jsonSchema: JSON.stringify(schema),
