@@ -3,6 +3,7 @@ import type { ByosanFeatureSegment } from "../src/domain/byosan/feature_spec.js"
 import {
 	layoutCueSpans,
 	planSpeechSegments,
+	selectByosanVisualPivotIndex,
 } from "../src/domain/byosan/production_audit.js";
 
 const segment = (
@@ -27,6 +28,36 @@ const stat = {
 	detail: "2026年9月・前年同月比",
 	color: "cyan" as const,
 };
+
+describe("selectByosanVisualPivotIndex", () => {
+	test("keeps an opening reveal from becoming the pivot", () => {
+		expect(
+			selectByosanVisualPivotIndex([
+				{ emotion: "reveal" },
+				{ emotion: "analytical" },
+				{ emotion: "curious" },
+				{ emotion: "confident" },
+			]),
+		).toBe(2);
+	});
+
+	test("selects the first reveal after the opening", () => {
+		expect(
+			selectByosanVisualPivotIndex([
+				{ emotion: "analytical" },
+				{ emotion: "curious" },
+				{ emotion: "shock" },
+				{ emotion: "confident" },
+			]),
+		).toBe(2);
+	});
+
+	test("rejects a feature too short to have both an opening and pivot", () => {
+		expect(() => selectByosanVisualPivotIndex([{ emotion: "reveal" }])).toThrow(
+			"BYOSAN_JIZURA_REQUIRES_OPENING_AND_PIVOT_SEGMENTS",
+		);
+	});
+});
 
 describe("planSpeechSegments", () => {
 	test("splits a long segment at sentence boundaries and keeps stats on the first part only", () => {

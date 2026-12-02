@@ -7,6 +7,21 @@ export type SpeechPlan = {
 
 const charCount = (text: string): number => Array.from(text).length;
 
+export function selectByosanVisualPivotIndex(
+	segments: ReadonlyArray<Pick<ByosanFeatureSegment, "emotion">>,
+): number {
+	if (segments.length < 2) {
+		throw new Error("BYOSAN_JIZURA_REQUIRES_OPENING_AND_PIVOT_SEGMENTS");
+	}
+	const revealAfterOpening = segments.findIndex(
+		(segment, index) =>
+			index > 0 &&
+			(segment.emotion === "reveal" || segment.emotion === "shock"),
+	);
+	if (revealAfterOpening > 0) return revealAfterOpening;
+	return Math.max(1, Math.floor(segments.length / 2));
+}
+
 function cutSentences(
 	sentences: string[],
 	ends: number[],
