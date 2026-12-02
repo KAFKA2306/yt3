@@ -59,6 +59,11 @@ function writeReceipt(root: string, withAttestations = true): void {
 		},
 	});
 	if (!withAttestations) return;
+	fs.outputJsonSync(path.join(publishDir(root), "state.json"), {
+		phase: "VERIFIED",
+		video_id: "vid123",
+		observed_visibility: "public",
+	});
 	fs.outputJsonSync(
 		path.join(publishDir(root), "visibility_attestation.json"),
 		{
@@ -69,6 +74,20 @@ function writeReceipt(root: string, withAttestations = true): void {
 	fs.outputJsonSync(path.join(publishDir(root), "thumbnail_attestation.json"), {
 		api_update_status: "succeeded",
 	});
+	writeShortState(root, true);
+}
+
+function writeShortState(root: string, linked: boolean): void {
+	fs.outputJsonSync(
+		path.join(root, "runs", RUN_ID, "shorts/publish_state.json"),
+		{
+			phase: "VERIFIED",
+			run_id: RUN_ID,
+			main_video_id: "vid123",
+			short_video_id: "short123",
+			crosslink_full_episode: linked,
+		},
+	);
 }
 
 function deps(
@@ -125,6 +144,62 @@ describe("byosan daily publish", () => {
 			["byosan:prepare", "DATE=2026-10-13"],
 			["publish", "PROFILE=byosan", "--", RUN_ID],
 		]);
+		expect(readyRecord(root).status).toBe("PUBLISHED");
+	});
+
+	test("skips a later same-date run when a daily full episode and linked Short are already verified", () => {
+		const root = fs.mkdtempSync(
+			path.join(os.tmpdir(), "byosan-publish-daily-test-"),
+		);
+		tempRoots.push(root);
+		writeByosanConfig(root);
+		writeReceipt(root);
+		fs.outputJsonSync(path.join(publishDir(root), "ready.json"), {
+			run_id: RUN_ID,
+			status: "PUBLISH_ATTEMPTED",
+			recorded_at: NOW_JST_NEXT_DAY.toISOString(),
+		});
+		const runner = recordingRunner(() => ({ status: 0, output: "" }), root);
+
+		runByosanPublishDaily(
+			deps(root, runner.runTask, {
+				now: new Date("2026-10-12T17:00:00Z"),
+			}),
+		);
+
+		expect(runner.calls).toEqual([]);
+		expect(readyRecord(root).status).toBe("PUBLISHED");
+	});
+
+	test("reuses the verified daily run when a later failed slot exists", () => {
+		const root = fs.mkdtempSync(
+			path.join(os.tmpdir(), "byosan-publish-daily-test-"),
+		);
+		tempRoots.push(root);
+		writeByosanConfig(root);
+		writeReceipt(root);
+		fs.outputJsonSync(path.join(publishDir(root), "ready.json"), {
+			run_id: RUN_ID,
+			status: "PUBLISHED",
+			recorded_at: NOW_JST_NEXT_DAY.toISOString(),
+		});
+		fs.outputJsonSync(
+			path.join(
+				root,
+				"runs/byosan_money/2026-10-13-daily-0200/publish/ready.json",
+			),
+			{
+				run_id: "byosan_money/2026-10-13-daily-0200",
+				status: "PREPARE_FAILED",
+				reason: "prepare_status=201",
+				recorded_at: NOW_JST_NEXT_DAY.toISOString(),
+			},
+		);
+		const runner = recordingRunner(() => ({ status: 0, output: "" }), root);
+
+		runByosanPublishDaily(deps(root, runner.runTask));
+
+		expect(runner.calls).toEqual([]);
 		expect(readyRecord(root).status).toBe("PUBLISHED");
 	});
 
@@ -224,8 +299,14 @@ describe("byosan daily publish", () => {
 			recorded_at: NOW_JST_NEXT_DAY.toISOString(),
 		});
 		writeReceipt(root);
+		writeShortState(root, false);
 		const runner = recordingRunner(() => ({ status: 0, output: "" }), root);
 
+		runner.runTask = (args) => {
+			runner.calls.push(args);
+			writeShortState(root, true);
+			return { status: 0, output: "" };
+		};
 		runByosanPublishDaily(deps(root, runner.runTask));
 
 		expect(runner.calls).toEqual([["publish", "PROFILE=byosan", "--", RUN_ID]]);
