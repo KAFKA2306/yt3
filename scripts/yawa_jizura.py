@@ -49,6 +49,26 @@ def duration(path: Path) -> float:
     ], check=True, capture_output=True, text=True).stdout.strip())
 
 
+def verify_opening_audio(audio: Path) -> None:
+    result = subprocess.run([
+        "ffmpeg", "-hide_banner", "-i", str(audio), "-t", "30",
+        "-af", "silencedetect=noise=-48dB:d=0.1", "-f", "null", "-",
+    ], check=False, capture_output=True, text=True)
+    if result.returncode != 0:
+        raise RuntimeError("Could not verify Yawa opening audio silence")
+    events = result.stderr
+    first_start = re.search(r"silence_start:\s*([0-9.]+)", events)
+    if first_start and float(first_start.group(1)) <= 0.05:
+        raise ValueError("Yawa opening audio starts with silence instead of speech")
+    silence_pairs = re.findall(
+        r"silence_start:\s*([0-9.]+).*?silence_end:\s*([0-9.]+).*?silence_duration:\s*([0-9.]+)",
+        events,
+        re.DOTALL,
+    )
+    if any(float(start) < 30 and float(duration) > 2.0 for start, _end, duration in silence_pairs):
+        raise ValueError("Yawa opening audio contains a dead-silence gap longer than 2 seconds")
+
+
 def lrc_stamp(seconds: float) -> str:
     value = round(max(0, seconds) * 100)
     minutes, rem = divmod(value, 6000)
@@ -132,6 +152,16 @@ def write_timeline(script: dict, tts_dir: Path, audio_duration: float, lrc: Path
         if closing_start < audio_duration:
             rows.append({**rows[-1], "start": closing_start, "kind": "closing_hold"})
     rows.sort(key=lambda row: row["start"])
+    opening_cues = [row for row in rows if row["start"] <= 30]
+    if not rows or rows[0]["start"] > 0.25:
+        raise ValueError("Yawa first dialogue cue must begin at t=0")
+    if len(opening_cues) < 3:
+        raise ValueError("Yawa opening requires at least three cues in the first 30 seconds")
+    if any(
+        opening_cues[index + 1]["start"] - row["start"] > 15
+        for index, row in enumerate(opening_cues[:-1])
+    ):
+        raise ValueError("Yawa opening cue gap exceeds 15 seconds")
     pivot_candidates = [
         i for i, row in enumerate(rows)
         if i > clue and audio_duration * 0.25 <= row["start"] <= audio_duration * 0.82
@@ -159,6 +189,7 @@ def render(audio: Path, script_path: Path, tts_dir: Path, output: Path) -> None:
         raise FileNotFoundError("Pinned JIZURA HTML or VERSION is missing")
     script = json.loads(script_path.read_text(encoding="utf-8"))
     audio_seconds = duration(audio)
+    verify_opening_audio(audio)
     output.parent.mkdir(parents=True, exist_ok=True)
     lrc, project_file = output.with_suffix(".lrc"), output.with_suffix(".jizura.project.json")
     record_file = output.with_name(f"{output.stem}.jizura.json")
@@ -278,6 +309,8 @@ def render(audio: Path, script_path: Path, tts_dir: Path, output: Path) -> None:
         "project_sha256": sha256(project_file), "video_sha256": sha256(output),
         "width": 1920, "height": 1080, "fps": 24, "duration_seconds": duration(output),
         "cue_count": len(cues), "quiet_to_warm_pivot_index": pivot,
+        "opening_cue_count_30s": sum(1 for cue in cues if cue["start"] <= 30),
+        "opening_audio_silence_checked": True,
         "early_sensory_clue_index": clue,
         "early_sensory_clue_seconds": cues[clue]["start"],
         "early_sensory_clue_text": cues[clue]["text"],

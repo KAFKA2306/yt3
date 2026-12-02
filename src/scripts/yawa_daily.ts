@@ -357,6 +357,7 @@ function scriptPrompt(
 		"直近の公開・制作履歴（同じキャストや「終電後・深夜に弱音をこぼす」展開の連続を避けること）:",
 		JSON.stringify(recent),
 		"固定キャスト（haruka / shizuku / nao）から主役を1名選び（必要なら2名掛け合いも可）、全年齢・YouTube広告適合（緑アイコン）で何度も聴きたくなる日本語シチュエーションボイスを創作してください。舞台は「夜だけ開く少し不思議な古本喫茶『夜話』がある同じ街」。3人は同じ街で暮らしており、日常の延長に少しだけ幻想的な要素（不思議な古本・街の小さな噂・時を忘れる夜の空気）が混じる、温かく落ち着いた物語にします。登場人物は成人。目標尺は8〜15分程度を目安に、情景・掛け合い・心の動きをしっかり描きます。",
+		"冒頭は t=0 に直接台詞で始め、最初の一文でその場の出来事や小さな謎を見せます。挨拶・自己紹介・ゆっくりした前置きは入れず、出来事にすぐ反応する短い台詞を続けます。最初の30秒に少なくとも3つの短い視覚cueが置ける台詞密度にします。謎は台詞と状況で具体化し、誇張した引きにしません。",
 		"最初の30秒で、聞き手がこの場所と声のそばに留まりたくなる感覚的な手掛かりを一つ置きます。湯気、紙の音、窓の明かりなど今回固有のものを静かに見せ、物語の終わりまでにその手掛かりが関係や気持ちの変化につながるようにします。説明のための台詞、前置き、足場のない謎、無理な引きや定型の癒やし言葉は足しません。会話の自然さ、声色、間を優先し、映像は静けさから転換時に少し温まり、その後は穏やかに留まります。",
 		seriesPromptBlock,
 		"選んだキャストのidをvoices[].idおよびvoices[].character_idに指定し、voices[].captionにはキャスト正本のvoice_captionを土台にしつつ今回の雰囲気に整えてください。reference_textはキャスト正本のreference_textをそのまま使います。場面ごとの感情の変化はperformances[].actingで自然に付けます。",
@@ -862,6 +863,13 @@ function renderAudio(draft: ScriptDraft, dir: string, device: Device): string {
 		{ cwd: backend.dir, env: { HF_HOME: config.tts.hf_home } },
 	);
 	for (const item of batchItems) assertPlayable(item.output_wav);
+	const openingPerformance = batchItems[0]?.output_wav;
+	if (!openingPerformance || probeSeconds(openingPerformance) > 15) {
+		throw new StepFailure(
+			"opening-hook-check",
+			"first spoken performance must begin at t=0 and finish within 15 seconds",
+		);
+	}
 	for (const pause of batchPauses) assertPlayable(pause.output_wav);
 	const list = path.join(ttsDir, "concat.txt");
 	writeTextAtomic(list, `${files.join("\n")}\n`);

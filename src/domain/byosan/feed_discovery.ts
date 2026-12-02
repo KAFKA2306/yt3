@@ -595,6 +595,12 @@ async function crawl(
 
 export function loadDiscoverySources(cfg: DiscoveryConfig): DiscoverySource[] {
 	const document = readDiscoveryRegistry(path.join(ROOT, cfg.registry));
+	if (
+		document.source_failure_policy !==
+		"warn_and_continue_require_one_healthy_source"
+	) {
+		throw new Error("BYOSAN_DISCOVERY_FAILURE_POLICY_UNSUPPORTED");
+	}
 	const adopted = document.sources.filter((source) => source.status === "採用");
 	const missingFetch = adopted.find((source) => source.fetch === undefined);
 	if (missingFetch)
@@ -760,47 +766,81 @@ async function updateDiscoveryBaseline(
 	cfg: DiscoveryConfig,
 	now: Date,
 	daily: DiscoveredArticle[],
-): Promise<Exclusion[]> {
+): Promise<{ excluded: Exclusion[]; outcomes: DiscoveryOutcome[] }> {
 	const stored = readBaselineStore(cfg);
 	const sources = loadDiscoverySources(cfg);
 	const known = new Set([...stored, ...daily].map((a) => a.url));
 	const fetched: DiscoveredArticle[] = [];
 	const excluded: Exclusion[] = [];
+	const outcomes: DiscoveryOutcome[] = [];
 	for (const b of cfg.baseline.sources) {
 		const source = sources.find((s) => s.id === b.id);
 		if (source === undefined)
 			throw new Error(`BASELINE_SOURCE_NOT_ADOPTED ${b.id}`);
-		const cutoff = now.getTime() - b.days * 86_400_000;
-		const listing =
-			b.fetch.type === "sitemap"
-				? {
-						listed: await listSitemap(b.fetch, cfg, cutoff, b.max_items),
-						excluded: [] as Exclusion[],
-					}
-				: await listHtmlItems(b.id, b.fetch, cfg, cutoff, b.max_items);
-		const read = await readListed(
-			b.id,
-			listing.listed.filter((x) => !known.has(x.url)),
-			b.fetch.body,
-			cfg,
-		);
-		excluded.push(...listing.excluded, ...read.excluded);
-		for (const entry of read.entries) known.add(entry.url);
-		fetched.push(
-			...read.entries.map((entry) => ({
-				...entry,
+		try {
+			const cutoff = now.getTime() - b.days * 86_400_000;
+			const listing =
+				b.fetch.type === "sitemap"
+					? {
+							listed: await listSitemap(b.fetch, cfg, cutoff, b.max_items),
+							excluded: [] as Exclusion[],
+						}
+					: await listHtmlItems(b.id, b.fetch, cfg, cutoff, b.max_items);
+			const read = await readListed(
+				b.id,
+				listing.listed.filter((x) => !known.has(x.url)),
+				b.fetch.body,
+				cfg,
+			);
+			excluded.push(...listing.excluded, ...read.excluded);
+			for (const entry of read.entries) known.add(entry.url);
+			fetched.push(
+				...read.entries.map((entry) => ({
+					...entry,
+					feed: b.id,
+					issuer: source.issuer,
+					caution: source.caution,
+				})),
+			);
+			const failedEntry = read.excluded.find((item) =>
+				/^(HTTP_ERROR|PARSE_ERROR)/.test(item.reason),
+			);
+			outcomes.push({
 				feed: b.id,
-				issuer: source.issuer,
-				caution: source.caution,
-			})),
+				status: failedEntry
+					? failedEntry.reason.startsWith("HTTP_ERROR")
+						? "http_error"
+						: "parse_error"
+					: read.entries.length > 0
+						? "fetched"
+						: "empty",
+				article_count: read.entries.length,
+				...(failedEntry ? { detail: failedEntry.reason } : {}),
+			});
+		} catch (error) {
+			const detail = error instanceof Error ? error.message : String(error);
+			const status = isHttpFailure(error) ? "http_error" : "parse_error";
+			excluded.push({
+				feed: b.id,
+				url: source.url,
+				reason: `${status === "http_error" ? "HTTP_ERROR" : "PARSE_ERROR"} ${detail}`,
+			});
+			outcomes.push({
+				feed: b.id,
+				status,
+				article_count: 0,
+				detail,
+			});
+		}
+	}
+	if (outcomes.some((item) => ["fetched", "empty"].includes(item.status))) {
+		await fs.outputJson(
+			path.join(ROOT, cfg.baseline.path),
+			windowed([...stored, ...daily, ...fetched], cfg, now),
+			{ spaces: 2 },
 		);
 	}
-	await fs.outputJson(
-		path.join(ROOT, cfg.baseline.path),
-		windowed([...stored, ...daily, ...fetched], cfg, now),
-		{ spaces: 2 },
-	);
-	return excluded;
+	return { excluded, outcomes };
 }
 
 function renderDiscoveryEvidence(
@@ -836,7 +876,9 @@ export async function writeDiscoveryEvidence(
 	let baselineExcluded: Exclusion[] = [];
 	if (!owned) {
 		try {
-			baselineExcluded = await updateDiscoveryBaseline(cfg, now, articles);
+			const baseline = await updateDiscoveryBaseline(cfg, now, articles);
+			baselineExcluded = baseline.excluded;
+			outcomes.push(...baseline.outcomes);
 		} catch (error) {
 			const detail = error instanceof Error ? error.message : String(error);
 			const httpError = isHttpFailure(error);
@@ -862,7 +904,7 @@ export async function writeDiscoveryEvidence(
 		["http_error", "parse_error"].includes(item.status),
 	)) {
 		console.warn(
-			`[byosan-discovery] ${outcome.status} feed=${outcome.feed} detail=${outcome.detail ?? ""}`,
+			`[byosan-discovery] ${JSON.stringify({ source_id: outcome.feed, status: outcome.status, article_count: outcome.article_count, detail: outcome.detail ?? null })}`,
 		);
 	}
 	if (articles.length === 0)

@@ -921,6 +921,30 @@ async function runByosanDaily(): Promise<void> {
 		!(checkpoint.stages.research_ready && (await fs.pathExists(articlesPath)))
 	) {
 		await writeDiscoveryEvidence(discovery, store.runDir, new Date());
+		if (!fs.existsSync(path.join(ROOT, discovery.owner_articles))) {
+			const outcomes = z
+				.array(
+					z.object({
+						status: z.string(),
+						article_count: z.number().int().nonnegative(),
+					}),
+				)
+				.parse(
+					await fs.readJson(
+						path.join(store.runDir, "research", "discovery_outcomes.json"),
+					),
+				);
+			if (
+				!outcomes.some(
+					(outcome) =>
+						outcome.status === "fetched" && outcome.article_count > 0,
+				)
+			) {
+				throw new Error(
+					"BYOSAN_DISCOVERY_NO_HEALTHY_SOURCES: no source returned usable candidates",
+				);
+			}
+		}
 		checkpoint.stages.research_ready = true;
 		writeByosanCheckpoint(store.runDir, checkpoint);
 	}

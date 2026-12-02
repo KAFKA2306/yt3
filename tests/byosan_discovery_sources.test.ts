@@ -32,6 +32,7 @@ describe("byosan discovery sources schema", () => {
 		const { reuse_policy: _omitted, ...withoutPolicy } = verifyRow;
 		const result = DiscoverySourcesSchema.safeParse({
 			schema_version: "byosan_discovery_sources_v1",
+			source_failure_policy: "warn_and_continue_require_one_healthy_source",
 			sources: [withoutPolicy],
 		});
 		expect(result.success).toBe(false);
@@ -40,6 +41,7 @@ describe("byosan discovery sources schema", () => {
 	test("rejects an unknown reuse_policy", () => {
 		const result = DiscoverySourcesSchema.safeParse({
 			schema_version: "byosan_discovery_sources_v1",
+			source_failure_policy: "warn_and_continue_require_one_healthy_source",
 			sources: [{ ...verifyRow, reuse_policy: "copy_freely" }],
 		});
 		expect(result.success).toBe(false);

@@ -11,6 +11,10 @@ fallbacks:
   title:
     - provider: agy
       model: gemini-4-hydrogen-medium
+    - provider: local
+      model: bonsai-2.5
   draft:
     - provider: agy
       model: gemini-4-hydrogen-medium
+    - provider: local
+      model: bonsai-2.5

@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+	deriveAudienceWatchRatioAtThirtySeconds,
 	deriveAudienceWatchRatioAtThreeSeconds,
 	parseAudienceRetentionRows,
 	parseYouTubeDurationSeconds,
@@ -74,5 +75,32 @@ describe("YouTube first-three-second audience-watch metric", () => {
 		expect(() => parseYouTubeDurationSeconds("not-a-duration")).toThrow(
 			/invalid YouTube video duration/,
 		);
+	});
+});
+
+describe("YouTube first-thirty-second audience-watch metric", () => {
+	test("interpolates at 30 seconds using the duration-scaled retention curve", () => {
+		expect(
+			deriveAudienceWatchRatioAtThirtySeconds(600, [
+				{ elapsed_video_time_ratio: 0.04, audience_watch_ratio: 0.7 },
+				{ elapsed_video_time_ratio: 0.06, audience_watch_ratio: 0.5 },
+			]),
+		).toMatchObject({
+			status: "DERIVED",
+			value: 0.6,
+			target_elapsed_seconds: 30,
+			target_elapsed_video_time_ratio: 0.05,
+			video_duration_seconds: 600,
+			method: "linear_interpolation",
+		});
+	});
+
+	test("records unavailable when a short video cannot reach 30 seconds", () => {
+		expect(deriveAudienceWatchRatioAtThirtySeconds(20, [])).toMatchObject({
+			status: "UNAVAILABLE",
+			value: null,
+			reason: "target_exceeds_video_duration",
+			target_elapsed_seconds: 30,
+		});
 	});
 });

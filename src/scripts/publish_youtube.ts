@@ -1,6 +1,7 @@
 import path from "node:path";
 import { PublishAgent } from "../domain/agents/publish.js";
 import { syncRunIsolated } from "../domain/audio_syndication.js";
+import { recordVerifiedEvolutionRun } from "../domain/evolution_tracking.js";
 import { type AgentState, AgentStateSchema } from "../domain/types.js";
 import { loadYouTubeProfileEnv } from "../domain/youtube_profiles.js";
 import { AssetStore } from "../io/core.js";
@@ -9,6 +10,7 @@ import {
 	resolveDailyLogPath,
 	writeRunEvidence,
 } from "../io/utils/stability.js";
+import { publishShortForRun } from "./publish_short.js";
 
 function canonicalRunId(rawRunId: string, bucket: string): string {
 	const runId = rawRunId.includes("/") ? rawRunId : `${bucket}/${rawRunId}`;
@@ -61,6 +63,39 @@ async function main() {
 			profile.profileName === "humanity"
 				? profile.profileName
 				: undefined;
+		if (product && results.youtube?.video_id) {
+			try {
+				await recordVerifiedEvolutionRun({
+					bucket: profile.bucket,
+					runId,
+					runDir: store.runDir,
+					videoId: results.youtube.video_id,
+				});
+				console.log(`[EVOLUTION_TRACKING] recorded run=${runId}`);
+			} catch (trackingError) {
+				console.warn(
+					`[EVOLUTION_TRACKING_UNAVAILABLE] run=${runId} error=${trackingError instanceof Error ? trackingError.message : String(trackingError)}`,
+				);
+			}
+			if (results.youtube.privacy_status === "public") {
+				try {
+					await publishShortForRun({
+						profileName: product,
+						runId,
+						runDir: store.runDir,
+						mainVideoId: results.youtube.video_id,
+					});
+				} catch (shortError) {
+					console.warn(
+						`[SHORTS_UNAVAILABLE] full episode remains VERIFIED; run=${runId} error=${shortError instanceof Error ? shortError.message : String(shortError)}`,
+					);
+				}
+			} else {
+				console.info(
+					`[SHORTS_SKIPPED] full episode is not public; run=${runId} visibility=${results.youtube.privacy_status}`,
+				);
+			}
+		}
 		if (product) await syncRunIsolated(product, runId.split("/")[1] ?? runId);
 	} catch (error) {
 		const message = error instanceof Error ? error.message : String(error);

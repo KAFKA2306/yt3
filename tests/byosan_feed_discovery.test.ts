@@ -258,6 +258,7 @@ function testConfig(
 ): DiscoveryConfig {
 	fs.writeJsonSync(path.join(TEST_DIR, "registry.json"), {
 		schema_version: "byosan_discovery_sources_v1",
+		source_failure_policy: "warn_and_continue_require_one_healthy_source",
 		sources: REGISTRY_SOURCES,
 	});
 	return {
@@ -356,7 +357,7 @@ describe("byosan feed discovery", () => {
 		expect(
 			outcomes.some(
 				(outcome) =>
-					outcome.feed === "baseline" && outcome.status === "parse_error",
+					outcome.feed === "S001" && outcome.status === "parse_error",
 			),
 		).toBe(true);
 		expect(fs.readJsonSync(path.join(ROOT, config.baseline.path))).toEqual(

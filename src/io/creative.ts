@@ -4,11 +4,17 @@ import path from "node:path";
 import fs from "fs-extra";
 import * as yaml from "js-yaml";
 import { z } from "zod";
+import {
+	feedbackDomainForCreativeName,
+	performanceFeedbackCue,
+} from "../domain/performance_feedback.js";
 import { type AgyReceipt, invokeAgyStructured } from "./agy.js";
 import { ROOT } from "./core.js";
+import { invokeLocalStructured } from "./local_llm.js";
 
 const ModelRouteSchema = z.discriminatedUnion("provider", [
 	z.object({ provider: z.literal("agy"), model: z.string().min(1) }),
+	z.object({ provider: z.literal("local"), model: z.string().min(1) }),
 	z.object({
 		provider: z.literal("codex"),
 		model: z.string().min(1),
@@ -36,6 +42,12 @@ export type CreativeFailoverAttempt = {
 export type CreativeReceipt = (
 	| AgyReceipt
 	| {
+			provider: "local";
+			model: string;
+			conversation_id?: undefined;
+			usage?: undefined;
+	  }
+	| {
 			provider: "codex";
 			model: string;
 			reasoning_effort: string;
@@ -47,9 +59,9 @@ export type CreativeReceipt = (
 };
 
 function routeKey(route: ModelRoute): string {
-	return route.provider === "agy"
-		? `agy:${route.model}`
-		: `codex:${route.model}:${route.reasoning_effort}`;
+	if (route.provider === "agy") return `agy:${route.model}`;
+	if (route.provider === "local") return `local:${route.model}`;
+	return `codex:${route.model}:${route.reasoning_effort}`;
 }
 
 export function routeChainFor(kind: CreativeKind): ModelRoute[] {
@@ -185,6 +197,11 @@ export function invokeCreativeStructured<T>(input: {
 	jsonSchema?: z.ZodType;
 }): { value: T; receipt: CreativeReceipt } {
 	const routes = routeChainFor(input.kind);
+	const domain = feedbackDomainForCreativeName(input.name);
+	const cue = domain ? performanceFeedbackCue(domain) : "";
+	const routedInput = cue
+		? { ...input, prompt: `${input.prompt}\n\n${cue}` }
+		: input;
 	const failures: CreativeFailoverAttempt[] = [];
 	let lastError: unknown;
 
@@ -194,14 +211,21 @@ export function invokeCreativeStructured<T>(input: {
 		try {
 			const res =
 				route.provider === "codex"
-					? invokeCodexStructured(input, route)
-					: invokeAgyStructured({
-							name: input.name,
-							prompt: input.prompt,
-							schema: input.schema,
-							jsonSchema: input.jsonSchema,
-							model: route.model,
-						});
+					? invokeCodexStructured(routedInput, route)
+					: route.provider === "agy"
+						? invokeAgyStructured({
+								name: routedInput.name,
+								prompt: routedInput.prompt,
+								schema: routedInput.schema,
+								jsonSchema: routedInput.jsonSchema,
+								model: route.model,
+							})
+						: invokeLocalStructured({
+								name: routedInput.name,
+								prompt: routedInput.prompt,
+								schema: routedInput.schema,
+								jsonSchema: routedInput.jsonSchema,
+							});
 			if (failures.length > 0) {
 				res.receipt = { ...res.receipt, failover_attempts: failures };
 			}

@@ -13,6 +13,7 @@ import {
 	sanitizeSpokenText,
 	shouldGenerateYawaImages,
 	validateDraft,
+	validateYawaOpeningHook,
 	validateYawaTitleIntegrity,
 	yawaAudit,
 } from "../src/domain/yawa_daily.js";
@@ -84,7 +85,13 @@ describe("Yawa creative handoff", () => {
 		const longPerformance = { voice_id: "worker", text: "あ".repeat(300) };
 		const value = draft({
 			title: "深海の図書館",
-			performances: [longPerformance],
+			performances: [
+				{
+					voice_id: "worker",
+					text: "この本、なぜ最後の一頁だけ濡れているの？",
+				},
+				longPerformance,
+			],
 		});
 		expect(validateDraft(value, config, tools)).toEqual([]);
 	});
@@ -252,5 +259,19 @@ describe("Yawa fixed cast and thumbnail defaults", () => {
 			],
 		});
 		expect(narDraft.performances?.[0]?.kind).toBe("narration");
+	});
+
+	test("requires an immediate situation or mystery instead of a greeting", () => {
+		expect(validateYawaOpeningHook(draft())).toEqual([]);
+		const greeting = draft({
+			performances: [
+				{ voice_id: "worker", text: "こんばんは、お疲れさま。" },
+				{ voice_id: "worker", text: "テーブルに湯気が立っているよ。" },
+			],
+		});
+		expect(validateYawaOpeningHook(greeting)).toEqual([
+			"opening hook starts with a greeting instead of the situation",
+			"opening hook lacks an immediate situation or mystery in its first two performances",
+		]);
 	});
 });
