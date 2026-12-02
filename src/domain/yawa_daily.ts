@@ -256,12 +256,43 @@ export function flattenPerformances(draft: ScriptDraft): Performance[] {
 	];
 }
 
+export function validateYawaOpeningHook(draft: ScriptDraft): string[] {
+	const performances = flattenPerformances(draft);
+	const first = performances[0]?.text.trim() ?? "";
+	const opening = performances
+		.slice(0, 2)
+		.map((performance) => performance.text.trim())
+		.join(" ");
+	const failures: string[] = [];
+	if (!first) return ["opening hook has no first spoken performance"];
+	if (
+		/^(こんにちは|こんばんは|おはようございます|ようこそ|いらっしゃいませ|お疲れさまです|お疲れ様です)/u.test(
+			first,
+		)
+	) {
+		failures.push(
+			"opening hook starts with a greeting instead of the situation",
+		);
+	}
+	if (
+		!/(なんで|なぜ|どうして|何が|何で|誰|どこ|いつ|あれ|これ|違う|変だ|まさか|待って|見て|聞いて|消えた|開かない|落ちた|動いた|鳴った|足音|手紙|鍵|今|ここ)/u.test(
+			opening,
+		)
+	) {
+		failures.push(
+			"opening hook lacks an immediate situation or mystery in its first two performances",
+		);
+	}
+	return failures;
+}
+
 export function validateDraft(
 	draft: ScriptDraft,
 	config: YawaConfig,
 	available: { tts: string[]; images: string[] },
 ): string[] {
 	const failures: string[] = [];
+	failures.push(...validateYawaOpeningHook(draft));
 	if ([...draft.title].length > 100)
 		failures.push("title exceeds YouTube's 100-character limit");
 	if (/[<>]/u.test(draft.title))

@@ -9,8 +9,10 @@ import {
 } from "../domain/youtube_analytics_cards.js";
 import {
 	buildAudienceRetentionQuery,
+	deriveAudienceWatchRatioAtThirtySeconds,
 	deriveAudienceWatchRatioAtThreeSeconds,
 	type First3sAudienceWatchRatio,
+	type First30sAudienceWatchRatio,
 	parseAudienceRetentionRows,
 	parseYouTubeDurationSeconds,
 } from "../domain/youtube_analytics_retention.js";
@@ -68,6 +70,8 @@ export interface AnalyticsRecord extends Partial<CardMetrics> {
 	subscribers_lost: number;
 	first_3s_audience_watch_ratio?: number | null;
 	first_3s_audience_watch_ratio_evidence?: First3sAudienceWatchRatio | null;
+	first_30s_audience_watch_ratio?: number | null;
+	first_30s_audience_watch_ratio_evidence?: First30sAudienceWatchRatio | null;
 }
 
 export interface TrafficSourceSnapshot {
@@ -279,6 +283,10 @@ async function fetchAnalytics(
 		durationSeconds,
 		retentionSamples,
 	);
+	const first30sAudienceWatchRatio = deriveAudienceWatchRatioAtThirtySeconds(
+		durationSeconds,
+		retentionSamples,
+	);
 	const trafficSourceQuery = buildTrafficSourceQuery({
 		channelId,
 		videoId,
@@ -316,6 +324,7 @@ async function fetchAnalytics(
 			video_duration_source:
 				"YouTube Data API videos.list contentDetails.duration",
 			derived_first_3s_audience_watch_ratio: first3sAudienceWatchRatio,
+			derived_first_30s_audience_watch_ratio: first30sAudienceWatchRatio,
 		},
 		traffic_sources: {
 			source: "YouTube Analytics API reports.query",
@@ -354,6 +363,11 @@ async function fetchAnalytics(
 				? first3sAudienceWatchRatio.value
 				: null,
 		first_3s_audience_watch_ratio_evidence: first3sAudienceWatchRatio,
+		first_30s_audience_watch_ratio:
+			first30sAudienceWatchRatio.status === "DERIVED"
+				? first30sAudienceWatchRatio.value
+				: null,
+		first_30s_audience_watch_ratio_evidence: first30sAudienceWatchRatio,
 		trafficSourceSnapshot,
 	};
 }
@@ -432,6 +446,8 @@ function ensureAnalyticsColumns(db: Database) {
 		["subscribers_lost", "INTEGER"],
 		["first_3s_audience_watch_ratio", "REAL"],
 		["first_3s_audience_watch_ratio_evidence_json", "TEXT"],
+		["first_30s_audience_watch_ratio", "REAL"],
+		["first_30s_audience_watch_ratio_evidence_json", "TEXT"],
 		["card_impressions", "INTEGER"],
 		["card_clicks", "INTEGER"],
 		["card_click_rate", "REAL"],
@@ -456,6 +472,7 @@ function writeAnalyticsRecord(db: Database, record: AnalyticsRecord) {
 			watch_time_minutes, average_view_duration_seconds, average_view_percentage,
 			likes, comments, shares, subscribers_gained, subscribers_lost,
 			first_3s_audience_watch_ratio, first_3s_audience_watch_ratio_evidence_json,
+			first_30s_audience_watch_ratio, first_30s_audience_watch_ratio_evidence_json,
 			card_impressions, card_clicks, card_click_rate,
 			card_teaser_impressions, card_teaser_clicks, card_teaser_click_rate,
 			recorded_at
@@ -464,6 +481,7 @@ function writeAnalyticsRecord(db: Database, record: AnalyticsRecord) {
 			$watch_time_minutes, $average_view_duration_seconds, $average_view_percentage,
 			$likes, $comments, $shares, $subscribers_gained, $subscribers_lost,
 			$first_3s_audience_watch_ratio, $first_3s_audience_watch_ratio_evidence_json,
+			$first_30s_audience_watch_ratio, $first_30s_audience_watch_ratio_evidence_json,
 			$card_impressions, $card_clicks, $card_click_rate,
 			$card_teaser_impressions, $card_teaser_clicks, $card_teaser_click_rate,
 			datetime('now')
@@ -481,6 +499,8 @@ function writeAnalyticsRecord(db: Database, record: AnalyticsRecord) {
 			subscribers_lost = excluded.subscribers_lost,
 			first_3s_audience_watch_ratio = excluded.first_3s_audience_watch_ratio,
 			first_3s_audience_watch_ratio_evidence_json = excluded.first_3s_audience_watch_ratio_evidence_json,
+			first_30s_audience_watch_ratio = excluded.first_30s_audience_watch_ratio,
+			first_30s_audience_watch_ratio_evidence_json = excluded.first_30s_audience_watch_ratio_evidence_json,
 			card_impressions = excluded.card_impressions,
 			card_clicks = excluded.card_clicks,
 			card_click_rate = excluded.card_click_rate,
@@ -510,6 +530,12 @@ function writeAnalyticsRecord(db: Database, record: AnalyticsRecord) {
 			record.first_3s_audience_watch_ratio_evidence
 				? JSON.stringify(record.first_3s_audience_watch_ratio_evidence)
 				: null,
+		$first_30s_audience_watch_ratio:
+			record.first_30s_audience_watch_ratio ?? null,
+		$first_30s_audience_watch_ratio_evidence_json:
+			record.first_30s_audience_watch_ratio_evidence
+				? JSON.stringify(record.first_30s_audience_watch_ratio_evidence)
+				: null,
 		$card_impressions: record.card_impressions ?? null,
 		$card_clicks: record.card_clicks ?? null,
 		$card_click_rate: record.card_click_rate ?? null,
@@ -530,6 +556,7 @@ async function main() {
 		return;
 	}
 	const db = new Database(DB_FILE);
+	ensureAnalyticsColumns(db);
 	const hasCachedWindow = db.prepare(
 		"SELECT 1 FROM youtube_analytics WHERE video_id = ? AND age_window = ? LIMIT 1",
 	);

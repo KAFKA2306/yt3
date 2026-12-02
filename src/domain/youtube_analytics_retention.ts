@@ -1,5 +1,7 @@
 export const FIRST_3S_RETENTION_FORMULA_VERSION =
 	"youtube-audience-watch-ratio-at-3s-linear-v1" as const;
+export const FIRST_30S_RETENTION_FORMULA_VERSION =
+	"youtube-audience-watch-ratio-at-30s-linear-v1" as const;
 
 export interface AudienceRetentionSample {
 	elapsed_video_time_ratio: number;
@@ -40,6 +42,16 @@ export type First3sAudienceWatchRatio = First3sEvidenceBase &
 					| "target_after_last_sample";
 		  }
 	);
+
+export type First30sAudienceWatchRatio =
+	First3sAudienceWatchRatio extends infer T
+		? T extends object
+			? Omit<T, "formula_version" | "target_elapsed_seconds"> & {
+					formula_version: typeof FIRST_30S_RETENTION_FORMULA_VERSION;
+					target_elapsed_seconds: 30;
+				}
+			: never
+		: never;
 
 const EXACT_SAMPLE_EPSILON = 1e-12;
 
@@ -227,6 +239,28 @@ export function deriveAudienceWatchRatioAtThreeSeconds(
 	};
 }
 
+export function deriveAudienceWatchRatioAtThirtySeconds(
+	durationSeconds: number | null,
+	samples: readonly AudienceRetentionSample[],
+): First30sAudienceWatchRatio {
+	const result = deriveAudienceWatchRatioAtThreeSeconds(
+		durationSeconds === null ? null : durationSeconds / 10,
+		samples,
+	);
+	return {
+		...result,
+		formula_version: FIRST_30S_RETENTION_FORMULA_VERSION,
+		target_elapsed_seconds: 30,
+		target_elapsed_video_time_ratio:
+			durationSeconds === null ? null : 30 / durationSeconds,
+		video_duration_seconds: durationSeconds,
+		sampling_resolution_seconds:
+			durationSeconds === null
+				? null
+				: samplingResolutionSeconds(validateSamples(samples), durationSeconds),
+	} as First30sAudienceWatchRatio;
+}
+
 export function parseAudienceRetentionRows(
 	columnHeaders: readonly { name?: string | null }[],
 	rows: readonly (readonly unknown[])[],
@@ -272,7 +306,7 @@ export function parseYouTubeDurationSeconds(
 	const match = duration.match(
 		/^P(?:(\d+(?:\.\d+)?)D)?(?:T(?:(\d+(?:\.\d+)?)H)?(?:(\d+(?:\.\d+)?)M)?(?:(\d+(?:\.\d+)?)S)?)?$/,
 	);
-	if (!match || !match.slice(1).some((part) => part !== undefined)) {
+	if (!match?.slice(1).some((part) => part !== undefined)) {
 		throw new Error(`invalid YouTube video duration: ${duration}`);
 	}
 	const [, days = "0", hours = "0", minutes = "0", seconds = "0"] = match;

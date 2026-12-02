@@ -9,6 +9,8 @@ import {
 	parseLlmJson,
 	redactLlmEvidence,
 } from "../../io/core.js";
+import { invokeLocalJsonText } from "../../io/local_llm.js";
+import { performanceFeedbackCue } from "../performance_feedback.js";
 
 type CodexExecConfig = {
 	sandbox: string;
@@ -31,7 +33,7 @@ export type CodexLlmConfig = CodexExecConfig & {
 
 type CodexMessage = { role: "system" | "user"; content: string };
 
-export type ExecBackend = "codex" | "claude";
+export type ExecBackend = "codex" | "claude" | "local";
 export type LlmBackend = "gemini" | ExecBackend;
 type LlmStage = "digest";
 export type ByosanLlmConfig = CodexLlmConfig & {
@@ -80,7 +82,12 @@ export function codexErrorDetail(
 
 export function llmBackend(cfg: ByosanLlmConfig, stage: LlmStage): LlmBackend {
 	const backend = cfg.backends?.[stage];
-	if (backend === "gemini" || backend === "codex" || backend === "claude")
+	if (
+		backend === "gemini" ||
+		backend === "codex" ||
+		backend === "claude" ||
+		backend === "local"
+	)
 		return backend;
 	throw new Error(
 		`LLM_BACKEND_INVALID: llm.backends.${stage} must be gemini, codex or claude, got ${String(backend)}`,
@@ -146,6 +153,13 @@ function runExec(
 	input: string,
 	options: ExecOptions,
 ): string {
+	if (backend === "local") {
+		return invokeLocalJsonText({
+			name: options.stage,
+			prompt: input,
+			jsonSchema: options.jsonSchema,
+		});
+	}
 	const prefix =
 		backend === "claude" ? cfg.claude.workdir_prefix : cfg.workdir_prefix;
 	const workdir = fs.mkdtempSync(path.join(os.tmpdir(), prefix));
@@ -253,11 +267,13 @@ function codexPrompt(
 	jsonOnlyInstruction: string,
 	jsonSchema: string,
 ): string {
+	const feedback = performanceFeedbackCue("byosan_money");
 	return [
 		...messages.map(
 			(message) => `[${message.role.toUpperCase()}]\n${message.content}`,
 		),
 		jsonOnlyInstruction,
+		...(feedback ? [feedback] : []),
 		`[JSON_SCHEMA]\n${jsonSchema}`,
 	].join("\n\n");
 }
