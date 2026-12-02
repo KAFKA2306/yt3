@@ -10,7 +10,7 @@ const base = {
 };
 
 describe("canonical full episode and Short delivery", () => {
-	test("reuses an already verified remote Short when local regeneration changes its hash", () => {
+	test("reuses an already verified remote Short only when the artifact hash matches", () => {
 		expect(
 			canReuseVerifiedShortState(
 				{
@@ -18,11 +18,27 @@ describe("canonical full episode and Short delivery", () => {
 					run_id: "byosan_money/2026-12-02-daily-1412",
 					main_video_id: "full123",
 					short_video_id: "short123",
+					artifact_sha256: "same",
 				},
 				"byosan_money/2026-12-02-daily-1412",
 				"full123",
+				"same",
 			),
 		).toBe(true);
+		expect(
+			canReuseVerifiedShortState(
+				{
+					phase: "VERIFIED",
+					run_id: "byosan_money/2026-12-02-daily-1412",
+					main_video_id: "full123",
+					short_video_id: "short123",
+					artifact_sha256: "old",
+				},
+				"byosan_money/2026-12-02-daily-1412",
+				"full123",
+				"new",
+			),
+		).toBe(false);
 	});
 
 	test("does not reuse a Short for a different run or full episode", () => {

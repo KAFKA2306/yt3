@@ -9,6 +9,15 @@ import { loadMusicConfig } from "./humanity_music.js";
 
 type JsonRecord = Record<string, unknown>;
 
+function ensureShortVideoIdColumn(db: Database): void {
+	const columns = db.query("PRAGMA table_info(runs)").all() as Array<{
+		name?: unknown;
+	}>;
+	if (!columns.some((column) => column.name === "published_short_video_id")) {
+		db.exec("ALTER TABLE runs ADD COLUMN published_short_video_id TEXT");
+	}
+}
+
 function readRecord(file: string): JsonRecord {
 	if (!fs.existsSync(file)) return {};
 	const value: unknown = fs.readJsonSync(file);
@@ -238,6 +247,7 @@ export async function recordVerifiedEvolutionRun(input: {
 	const genomeHash = hashText(JSON.stringify(genome));
 	const db = new Database(input.dbFile ?? path.join(ROOT, "db/evolution.db"));
 	try {
+		ensureShortVideoIdColumn(db);
 		db.transaction(() => {
 			db.prepare(`
 				INSERT INTO runs (
@@ -291,6 +301,42 @@ export async function recordVerifiedEvolutionRun(input: {
 				genomeHash,
 			);
 		})();
+	} finally {
+		db.close();
+	}
+}
+
+export function recordVerifiedShortRun(input: {
+	runId: string;
+	runDir: string;
+	shortVideoId: string;
+	dbFile?: string;
+}): void {
+	const state = readRecord(
+		path.join(input.runDir, "shorts", "publish_state.json"),
+	);
+	if (
+		state.phase !== "VERIFIED" ||
+		state.short_video_id !== input.shortVideoId ||
+		state.crosslink_full_episode !== true
+	) {
+		throw new Error(
+			"Evolution tracking requires a verified current Short and full-episode cross-link",
+		);
+	}
+	const db = new Database(input.dbFile ?? path.join(ROOT, "db/evolution.db"));
+	try {
+		ensureShortVideoIdColumn(db);
+		const updated = db
+			.prepare(
+				"UPDATE runs SET published_short_video_id = ? WHERE run_id = ? AND status = 'SUCCESS'",
+			)
+			.run(input.shortVideoId, input.runId);
+		if (updated.changes !== 1) {
+			throw new Error(
+				`Evolution run ${input.runId} is missing or not successful for Short tracking`,
+			);
+		}
 	} finally {
 		db.close();
 	}

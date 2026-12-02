@@ -3,7 +3,10 @@ import { afterEach, describe, expect, test } from "bun:test";
 import os from "node:os";
 import path from "node:path";
 import fs from "fs-extra";
-import { recordVerifiedEvolutionRun } from "../src/domain/evolution_tracking.js";
+import {
+	recordVerifiedEvolutionRun,
+	recordVerifiedShortRun,
+} from "../src/domain/evolution_tracking.js";
 
 const roots: string[] = [];
 
@@ -80,13 +83,42 @@ describe("verified publish evolution tracking", () => {
 			videoId: "video-abc",
 			dbFile,
 		});
+		fs.ensureDirSync(path.join(runDir, "shorts"));
+		fs.writeJsonSync(path.join(runDir, "shorts/publish_state.json"), {
+			phase: "VERIFIED",
+			short_video_id: "short-old",
+			crosslink_full_episode: true,
+		});
+		recordVerifiedShortRun({
+			runId,
+			runDir,
+			shortVideoId: "short-old",
+			dbFile,
+		});
+		fs.writeJsonSync(path.join(runDir, "shorts/publish_state.json"), {
+			phase: "VERIFIED",
+			short_video_id: "short-new",
+			crosslink_full_episode: true,
+			superseded_short_video_ids: ["short-old"],
+		});
+		recordVerifiedShortRun({
+			runId,
+			runDir,
+			shortVideoId: "short-new",
+			dbFile,
+		});
 		const result = new Database(dbFile, { readonly: true });
 		try {
 			expect(
-				result.query("SELECT status, published_video_id FROM runs").get(),
+				result
+					.query(
+						"SELECT status, published_video_id, published_short_video_id FROM runs",
+					)
+					.get(),
 			).toEqual({
 				status: "SUCCESS",
 				published_video_id: "video-abc",
+				published_short_video_id: "short-new",
 			});
 			expect(
 				result
