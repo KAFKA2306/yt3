@@ -156,7 +156,10 @@ def main() -> int:
                 ],
             }
             headers = {"Content-Type": "application/json"}
-            api_key = os.environ.get("LOCAL_LLM_API_KEY", "").strip()
+            api_key = request.get("api_key", "")
+            if not isinstance(api_key, str):
+                raise ValueError("Local LLM API key must be a string")
+            api_key = api_key.strip()
             if api_key:
                 headers["Authorization"] = f"Bearer {api_key}"
             api_request = urllib.request.Request(
