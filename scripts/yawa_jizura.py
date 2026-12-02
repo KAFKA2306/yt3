@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import re
 import subprocess
 import sys
@@ -174,6 +175,18 @@ def write_timeline(script: dict, tts_dir: Path, audio_duration: float, lrc: Path
                     clue_created = True
         pause = tts_dir / f"pause_{index + 1:05d}.wav"
         time_cursor += wav_seconds + (duration(pause) if pause.exists() else float(item.get("pause_after_seconds", 0.4) or 0.4))
+    cycle_duration = time_cursor
+    if cycle_duration <= 0:
+        raise ValueError("Yawa performances have no positive timeline duration")
+    base_rows = list(rows)
+    repeat_count = max(1, math.ceil(audio_duration / cycle_duration))
+    if repeat_count > 1:
+        rows = [
+            {**row, "start": row["start"] + cycle * cycle_duration}
+            for cycle in range(repeat_count)
+            for row in base_rows
+            if row["start"] + cycle * cycle_duration < audio_duration
+        ]
     clue_candidates = [i for i, row in enumerate(rows) if row.get("kind") == "early_sensory_clue"]
     if not clue_candidates or rows[clue_candidates[0]]["start"] > 30:
         raise ValueError("Yawa story has no sensory or place clue in the first 30 seconds")
@@ -195,7 +208,7 @@ def write_timeline(script: dict, tts_dir: Path, audio_duration: float, lrc: Path
         raise ValueError("Yawa opening cue gap exceeds 15 seconds")
     pivot_candidates = [
         i for i, row in enumerate(rows)
-        if i > clue and audio_duration * 0.25 <= row["start"] <= audio_duration * 0.82
+        if i > clue and cycle_duration * 0.25 <= row["start"] <= cycle_duration * 0.82
         and re.search(r"見つ|わかった|分かった|なるほど|ありがとう|よかった|決め|約束|続き|一緒|思い出|安心|そうか", row["text"])
     ]
     pivot = pivot_candidates[len(pivot_candidates) // 2] if pivot_candidates else max(clue + 1, len(rows) // 2)
