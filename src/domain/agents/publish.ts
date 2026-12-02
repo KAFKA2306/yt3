@@ -2,7 +2,7 @@ import path from "node:path";
 import fs from "fs-extra";
 import { google } from "googleapis";
 import { TwitterApi } from "twitter-api-v2";
-import { type AssetStore, BaseAgent, RunStage } from "../../io/core.js";
+import { type AssetStore, BaseAgent, ROOT, RunStage } from "../../io/core.js";
 import {
 	assertPublishedUrlSharingConfigured,
 	sendAlert,
@@ -15,6 +15,7 @@ import {
 	uploadAndVerifyCaption,
 	verifyScheduledPublish,
 } from "../dancer_publication.js";
+import { assertObjectiveMediaPublication } from "../objective_qa_gate.js";
 import {
 	loadPublicationState,
 	sha256File,
@@ -64,6 +65,51 @@ export async function notifyPublishEvent(
 		videoId: notice.videoId,
 		runId: notice.runId,
 	});
+}
+
+function availablePublicContentText(
+	runDir: string,
+	state: AgentState,
+): string | undefined {
+	const text = [state.script?.lines.map((line) => line.text).join("\n") ?? ""];
+	for (const name of [
+		"script.json",
+		"video.lrc",
+		"captions.lrc",
+		"lyrics.txt",
+	]) {
+		const file = path.join(runDir, name);
+		if (fs.existsSync(file) && fs.statSync(file).size <= 5 * 1024 * 1024)
+			text.push(fs.readFileSync(file, "utf8"));
+	}
+	const manifestFile = path.join(runDir, "compilation_manifest.json");
+	if (fs.existsSync(manifestFile)) {
+		const manifest: unknown = fs.readJsonSync(manifestFile);
+		const trackRunIds =
+			manifest && typeof manifest === "object" && "track_run_ids" in manifest
+				? manifest.track_run_ids
+				: undefined;
+		if (Array.isArray(trackRunIds)) {
+			const humanityRunsDir = path.resolve(ROOT, "runs/humanity_observatory");
+			for (const runId of trackRunIds) {
+				if (
+					typeof runId !== "string" ||
+					!runId.startsWith("humanity_observatory/")
+				)
+					continue;
+				const sourceDir = path.resolve(ROOT, "runs", runId);
+				if (!sourceDir.startsWith(`${humanityRunsDir}${path.sep}`)) continue;
+				const lyricsFile = path.join(sourceDir, "lyrics.txt");
+				if (
+					fs.existsSync(lyricsFile) &&
+					fs.statSync(lyricsFile).size <= 5 * 1024 * 1024
+				)
+					text.push(fs.readFileSync(lyricsFile, "utf8"));
+			}
+		}
+	}
+	const combined = text.filter(Boolean).join("\n");
+	return combined || undefined;
 }
 
 export class PublishAgent extends BaseAgent {
@@ -321,6 +367,27 @@ export class PublishAgent extends BaseAgent {
 				);
 			}
 		} else {
+			if (!state.metadata)
+				throw new Error(
+					"Objective pre-publish QA requires complete public metadata.",
+				);
+			if (
+				!(
+					["byosan_money", "humanity_observatory", "yawa_archive"] as string[]
+				).includes(state.bucket)
+			)
+				throw new Error(
+					`Objective pre-publish QA does not recognize publication domain: ${state.bucket}`,
+				);
+			assertObjectiveMediaPublication({
+				videoPath,
+				domain: state.bucket as
+					| "byosan_money"
+					| "humanity_observatory"
+					| "yawa_archive",
+				metadata: state.metadata,
+				contentText: availablePublicContentText(this.store.runDir, state),
+			});
 			transitionPublication(this.store.runDir, {
 				run_id: state.run_id,
 				artifact_sha256: artifactSha256,
