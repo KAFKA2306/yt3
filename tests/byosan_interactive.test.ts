@@ -69,6 +69,11 @@ describe("spoken_humanizer regression gates", () => {
 				{ index: 1, text: "景気後退ではなく、株価評価の変化です。" },
 			]),
 		).not.toThrow();
+		expect(() =>
+			assertSpeakableLines([
+				{ index: 2, text: "輸出額の急増は数量の急増と同じではありません。" },
+			]),
+		).not.toThrow();
 	});
 
 	test("keeps publishers out of spoken copy", () => {
