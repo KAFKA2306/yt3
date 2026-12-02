@@ -1,6 +1,7 @@
 import type { google, youtube_v3 } from "googleapis";
 import { ensureYouTubeVideoVisibility } from "../io/utils/youtube_visibility.js";
 import type { YouTubeProfile } from "./youtube_profiles.js";
+import { waitForProcessedPublicVideo } from "./youtube_readiness.js";
 
 type YouTube = ReturnType<typeof google.youtube>;
 type SetVisibility = typeof ensureYouTubeVideoVisibility;
@@ -153,7 +154,11 @@ export async function linkExistingShortAndPrivatizeSupersededVideo(input: {
 		);
 	}
 
-	const replacement = await readVideo(youtube, input.replacementVideoId);
+	const replacement = await waitForProcessedPublicVideo(
+		youtube,
+		input.replacementVideoId,
+		profile,
+	);
 	assertPublicChannelVideo(replacement, input.replacementVideoId, profile);
 	const oldVideo = await readVideo(youtube, input.oldVideoId);
 	if (
