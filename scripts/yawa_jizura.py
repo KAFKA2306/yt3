@@ -57,14 +57,29 @@ def verify_opening_audio(audio: Path) -> None:
     if result.returncode != 0:
         raise RuntimeError("Could not verify Yawa opening audio silence")
     events = result.stderr
-    first_start = re.search(r"silence_start:\s*([0-9.]+)", events)
-    if first_start and float(first_start.group(1)) <= 0.05:
-        raise ValueError("Yawa opening audio starts with silence instead of speech")
     silence_pairs = re.findall(
         r"silence_start:\s*([0-9.]+).*?silence_end:\s*([0-9.]+).*?silence_duration:\s*([0-9.]+)",
         events,
         re.DOTALL,
     )
+    initial_silence = next(
+        (
+            float(duration)
+            for start, _end, duration in silence_pairs
+            if float(start) <= 0.05
+        ),
+        None,
+    )
+    first_start = re.search(r"silence_start:\s*([0-9.]+)", events)
+    initial_silence_unclosed = (
+        first_start is not None
+        and float(first_start.group(1)) <= 0.05
+        and initial_silence is None
+    )
+    if initial_silence_unclosed or (
+        initial_silence is not None and initial_silence > 0.35
+    ):
+        raise ValueError("Yawa opening audio starts with silence instead of speech")
     if any(float(start) < 30 and float(duration) > 2.0 for start, _end, duration in silence_pairs):
         raise ValueError("Yawa opening audio contains a dead-silence gap longer than 2 seconds")
 
@@ -106,8 +121,13 @@ def write_timeline(script: dict, tts_dir: Path, audio_duration: float, lrc: Path
         spoken = " ".join(str(item.get("text", "")).split()).strip()
         if not spoken:
             raise ValueError(f"Yawa performance {index + 1} has no text")
+        sentences = [
+            part.strip()
+            for part in re.split(r"(?<=[。！？…])", spoken)
+            if part.strip()
+        ]
         # JIZURA receives a quiet cue, not a transcript block; the full voice performance stays in audio.
-        line = next((part.strip() for part in re.split(r"(?<=[。！？…])", spoken) if part.strip()), spoken)
+        line = sentences[0] if sentences else spoken
         if len(line) > 22:
             line = line[:21].rstrip("、。 ") + "…"
         # Keep the audio untouched: cue timestamps use the already-produced performance WAVs and pauses.
@@ -115,6 +135,17 @@ def write_timeline(script: dict, tts_dir: Path, audio_duration: float, lrc: Path
         rows.append({"start": start, "text": line, "voice": name,
                      "kind": item.get("kind", "dialogue"), "acting": str(item.get("acting", "")),
                      "performance_index": index})
+        if wav_seconds > 15.0 and len(sentences) > 1:
+            continuation = sentences[1]
+            fraction = spoken.find(continuation) / max(1, len(spoken))
+            cue_start = min(audio_duration, time_cursor + wav_seconds * fraction)
+            cue_text = continuation
+            if len(cue_text) > 22:
+                cue_text = cue_text[:21].rstrip("、。 ") + "…"
+            if time_cursor + 0.25 < cue_start < min(audio_duration, time_cursor + wav_seconds - 0.25):
+                rows.append({"start": cue_start, "text": cue_text, "voice": name,
+                             "kind": "mid_performance", "acting": str(item.get("acting", "")),
+                             "performance_index": index})
         if not clue_created and start < 30:
             sensory = None
             for sentence in re.split(r"(?<=[。！？…])", spoken):
@@ -169,7 +200,7 @@ def write_timeline(script: dict, tts_dir: Path, audio_duration: float, lrc: Path
     ]
     pivot = pivot_candidates[len(pivot_candidates) // 2] if pivot_candidates else max(clue + 1, len(rows) // 2)
     pivot = max(clue + 1, min(len(rows) - 1, pivot))
-    # Keep one short cue per performance and one separately timed sensory clue; never alter the voice track.
+    # Keep cues short, add a continuation for long spoken lines, and never alter the voice track.
     lrc.write_text("\n".join(f"{lrc_stamp(row['start'])}{row['text']}" for row in rows) + "\n", encoding="utf-8")
     if len(rows) < 2:
         raise ValueError("Yawa quiet JIZURA needs at least two performances for a visual turn")
