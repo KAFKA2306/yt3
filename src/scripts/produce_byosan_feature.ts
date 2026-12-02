@@ -24,6 +24,7 @@ import {
 import {
 	layoutCueSpans,
 	planSpeechParts,
+	selectByosanVisualPivotIndex,
 } from "../domain/byosan/production_audit.js";
 import {
 	BYOSAN_CONFIG_PATH,
@@ -1091,15 +1092,7 @@ async function main(): Promise<void> {
 			visualPath,
 		);
 	} else {
-		const pivotIndex = (() => {
-			const firstReveal = spec.segments.findIndex(
-				(segment) =>
-					segment.emotion === "reveal" || segment.emotion === "shock",
-			);
-			return firstReveal >= 0
-				? firstReveal
-				: Math.floor(spec.segments.length / 2);
-		})();
+		const pivotIndex = selectByosanVisualPivotIndex(spec.segments);
 		const lastPart = timed[timed.length - 1];
 		if (!lastPart) throw new Error("BYOSAN_JIZURA_TIMELINE_EMPTY");
 		const finalCueStart = Math.max(lastPart.start, cursor - 3.5);
