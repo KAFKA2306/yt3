@@ -1,6 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import {
 	assertDistinctDatesStayDistinct,
+	assertForecastPhrasesSupported,
 	assertSpeakableLines,
 } from "../src/domain/byosan/spoken_humanizer.js";
 
@@ -51,5 +52,32 @@ describe("Byosan humanizer factual qualification", () => {
 				},
 			]),
 		).not.toThrow();
+	});
+
+	test("allows a source-backed forecast while keeping its time horizon", () => {
+		const text =
+			"AI向けMLCCの不足は広がり、2027年上期まで続くと見込まれています。";
+		const claims = [
+			{
+				status: "verified",
+				claim: "AI向けMLCCの供給不足は2027年上期まで続く見込み",
+			},
+		];
+		expect(() => assertSpeakableLines([{ index: 3, text }])).not.toThrow();
+		expect(() => assertForecastPhrasesSupported(claims, text)).not.toThrow();
+	});
+
+	test("rejects a forecast phrase when only an unrelated claim shares its year", () => {
+		expect(() =>
+			assertForecastPhrasesSupported(
+				[
+					{
+						status: "verified",
+						claim: "DRAM価格は2027年上期に下落へ転じる見込み",
+					},
+				],
+				"AI向けMLCCの不足は広がり、2027年上期まで続くと見込まれています。",
+			),
+		).toThrow("BYOSAN_HUMANIZER_UNSUPPORTED_FORECAST");
 	});
 });
