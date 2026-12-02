@@ -107,6 +107,30 @@ export const HumanityJizuraPlanSchema = z.object({
 	rationale: z.string().min(1),
 });
 export type HumanityJizuraPlan = z.infer<typeof HumanityJizuraPlanSchema>;
+
+export function alignJizuraOpeningHookToLyrics(
+	plan: HumanityJizuraPlan,
+	lyrics: string,
+): { plan: HumanityJizuraPlan; adjustment?: { from: string; to: string } } {
+	const normalize = (value: string) =>
+		value.normalize("NFKC").replace(/[\s\p{P}\p{S}]/gu, "");
+	const opening = normalize(plan.visual_arc.opening_hook);
+	if (opening && normalize(lyrics).includes(opening)) return { plan };
+	const firstLyric = lyrics
+		.split(/\r?\n/u)
+		.map((line) => line.trim())
+		.find(Boolean);
+	if (!firstLyric)
+		throw new Error("JIZURA alignment requires non-empty lyrics");
+	return {
+		plan: {
+			...plan,
+			visual_arc: { ...plan.visual_arc, opening_hook: firstLyric },
+		},
+		adjustment: { from: plan.visual_arc.opening_hook, to: firstLyric },
+	};
+}
+
 export const HumanityJizuraPlanRecordSchema = HumanityJizuraPlanSchema.extend({
 	version: z.literal(1),
 	generation_id: z.string().min(1),

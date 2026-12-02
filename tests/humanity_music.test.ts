@@ -1,5 +1,6 @@
 import { describe, expect, test } from "bun:test";
 import {
+	alignJizuraOpeningHookToLyrics,
 	ConfigSchema,
 	type GenerationRow,
 	HumanityJizuraPlanSchema,
@@ -142,6 +143,30 @@ describe("song-specific JIZURA arc", () => {
 		expect(HumanityJizuraPlanSchema.parse(plan).visual_arc.climax_lyric).toBe(
 			"今日のわたしが",
 		);
+		const parsedPlan = HumanityJizuraPlanSchema.parse(plan);
+		const mismatchedPlan = {
+			...parsedPlan,
+			visual_arc: {
+				...parsedPlan.visual_arc,
+				opening_hook: "カーテンの先に朝が来る",
+			},
+		};
+		const aligned = alignJizuraOpeningHookToLyrics(
+			mismatchedPlan,
+			"カーテンの端が　朝に揺れる\n湯を沸かす音",
+		);
+		expect(aligned.plan.visual_arc.opening_hook).toBe(
+			"カーテンの端が　朝に揺れる",
+		);
+		expect(aligned.adjustment).toEqual({
+			from: "カーテンの先に朝が来る",
+			to: "カーテンの端が　朝に揺れる",
+		});
+		const matched = alignJizuraOpeningHookToLyrics(
+			parsedPlan,
+			"カーテンの端が　朝に揺れる",
+		);
+		expect(matched.adjustment).toBeUndefined();
 		expect(() =>
 			HumanityJizuraPlanSchema.parse({
 				...plan,
