@@ -4,9 +4,12 @@
 	"title": "秒算マネー 情報源台帳",
 	"type": "object",
 	"additionalProperties": false,
-	"required": ["schema_version", "sources"],
+	"required": ["schema_version", "source_failure_policy", "sources"],
 	"properties": {
 		"schema_version": { "const": "byosan_discovery_sources_v1" },
+		"source_failure_policy": {
+			"const": "warn_and_continue_require_one_healthy_source"
+		},
 		"sources": {
 			"type": "array",
 			"minItems": 1,

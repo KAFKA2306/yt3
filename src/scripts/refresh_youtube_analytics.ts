@@ -2,6 +2,7 @@ import { Database } from "bun:sqlite";
 import path from "node:path";
 import fs from "fs-extra";
 import { writeByosanPerformanceSummary } from "../domain/byosan/performance.js";
+import { writePerformanceFeedbackSummaries } from "../domain/performance_feedback.js";
 import {
 	analyticsAuthorizationCutoff,
 	MAX_AUTHORIZATION_AGE_DAYS,
@@ -11,7 +12,10 @@ import {
 	ensureTrafficSourceAnalyticsTable,
 	purgeTrafficSourceAnalytics,
 } from "./ingest_youtube_analytics.js";
-import { purgeReachAnalyticsPastAuthorizationDeadline } from "./ingest_youtube_reporting_reach.js";
+import {
+	ingestReachReports,
+	purgeReachAnalyticsPastAuthorizationDeadline,
+} from "./ingest_youtube_reporting_reach.js";
 
 const DEFAULT_DB_FILE = "db/evolution.db";
 export function purgeAnalyticsPastAuthorizationDeadline(
@@ -78,10 +82,33 @@ async function main() {
 			`YouTube Analytics refresh failed with exit code ${exitCode}`,
 		);
 	}
+	const reachFailures: string[] = [];
+	for (const profile of ["byosan", "yawa", "humanity"] as const) {
+		try {
+			await ingestReachReports(profile);
+		} catch (error) {
+			const detail = error instanceof Error ? error.message : String(error);
+			reachFailures.push(`${profile}: ${detail}`);
+			console.error(
+				`[REACH_API_UNAVAILABLE] profile=${profile} error=${detail}`,
+			);
+		}
+	}
 	const summary = writeByosanPerformanceSummary();
+	const feedbackSummaries = writePerformanceFeedbackSummaries();
 	console.log(
 		`Byosan performance summary: status=${summary.status} samples=${summary.sampleCount} preferred_format=${summary.preferredFormat ?? "none"}`,
 	);
+	for (const [domain, feedback] of Object.entries(feedbackSummaries)) {
+		console.log(
+			`Zero-token performance summary: domain=${domain} status=${feedback?.status ?? "UNVERIFIED"} samples=${feedback?.sampleCount ?? 0}`,
+		);
+	}
+	if (reachFailures.length > 0) {
+		throw new Error(
+			`YouTube Reporting reach ingestion failed for ${reachFailures.length} profile(s): ${reachFailures.join(" | ")}`,
+		);
+	}
 }
 
 if (import.meta.main) {

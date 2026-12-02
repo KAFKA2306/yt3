@@ -2,6 +2,10 @@ import { spawnSync } from "node:child_process";
 import path from "node:path";
 import fs from "fs-extra";
 import { z } from "zod";
+import {
+	consumeReadyPackage,
+	selectReadyPackage,
+} from "../domain/ready_package_queue.js";
 import { loadConfig, ROOT } from "../io/core.js";
 import { findPublishedByosanRunForDate } from "./byosan_daily.js";
 
@@ -117,8 +121,11 @@ export function runByosanPublishDaily(deps: PublishDailyDeps): void {
 		);
 		return;
 	}
-	const suffix = `-${tokyoClock(deps.now, deps.timezone)}`;
-	const runId = `${DOMAIN_ID}/${date}-daily${suffix}`;
+	const queuedPackage = selectReadyPackage(deps.root, DOMAIN_ID, date);
+	const suffix = queuedPackage
+		? (queuedPackage.run_id.split("/")[1]?.slice(`${date}-daily`.length) ?? "")
+		: `-${tokyoClock(deps.now, deps.timezone)}`;
+	const runId = queuedPackage?.run_id ?? `${DOMAIN_ID}/${date}-daily${suffix}`;
 	process.env.BYOSAN_SUFFIX = suffix;
 
 	const file = recordFile(deps.root, runId);
@@ -129,7 +136,15 @@ export function runByosanPublishDaily(deps: PublishDailyDeps): void {
 	const record =
 		existingRecord && existingRecord.status !== "PREPARE_FAILED"
 			? existingRecord
-			: prepareRun(deps, date, runId, file);
+			: queuedPackage
+				? {
+						run_id: runId,
+						status: "READY" as const,
+						publish_command: `task ${publishArgs(runId).join(" ")}`,
+						recorded_at: deps.now.toISOString(),
+					}
+				: prepareRun(deps, date, runId, file);
+	if (queuedPackage && !existingRecord) writeRecord(file, record);
 	if (record.status !== "READY") {
 		throw new Error(
 			`SAME_DATE_RETRY_BLOCKED: ${runId} status=${record.status} reason=${record.reason ?? "none"}`,
@@ -165,6 +180,7 @@ export function runByosanPublishDaily(deps: PublishDailyDeps): void {
 		status: "PUBLISHED",
 		recorded_at: deps.now.toISOString(),
 	});
+	if (queuedPackage) consumeReadyPackage(deps.root, runId);
 	console.log(
 		`BYOSAN_PUBLISH_PASS=${runId} VIDEO_ID=${evidence.videoId ?? "unknown"}`,
 	);

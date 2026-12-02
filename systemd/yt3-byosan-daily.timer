@@ -1,8 +1,8 @@
 [Unit]
-Description=Timer for YT3 Byosan Money Structural Documentary Publication (Mon/Wed/Fri)
+Description=Timer for YT3 Byosan Money Daily Full Episode Publication (07:00 JST)
 
 [Timer]
-OnCalendar=Mon,Wed,Fri *-*-* 07:00:00 Asia/Tokyo
+OnCalendar=*-*-* 07:00:00 Asia/Tokyo
 Persistent=true
 Unit=yt3-byosan-daily.service
 

@@ -150,7 +150,10 @@ export function decideTokenMinimalActions(input: {
 	};
 }
 
-export function buildCompactAdvisoryPrompt(anomalies: AnomalySignal[]): string {
+export function buildCompactAdvisoryPrompt(
+	anomalies: AnomalySignal[],
+	performanceCues: string[] = [],
+): string {
 	const compact = anomalies.slice(0, 8).map((a) => ({
 		code: a.code,
 		severity: a.severity,
@@ -161,6 +164,12 @@ export function buildCompactAdvisoryPrompt(anomalies: AnomalySignal[]): string {
 		"あなたは YT3（秒算マネー・夜話アーカイブ・雨晴はうの人類観測所）の常駐監督エージェントです。",
 		"以下は決定論チェックで新規検知された異常・偏りの最小差分（JSON）です。",
 		"トークン節約のため簡潔に、根本原因仮説・方針または設計の最小刷新案・次に取る最小一手・検証コマンドを返してください。",
+		...(performanceCues.length > 0
+			? [
+					"制作判断では次の実績例を参考情報として使い、因果効果と断言しないでください。",
+					...performanceCues,
+				]
+			: []),
 		JSON.stringify(compact),
 	].join("\n");
 }

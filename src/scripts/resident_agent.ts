@@ -10,6 +10,7 @@ import {
 	evaluateYawaCrossRun,
 	evaluateYawaRun,
 } from "../domain/benchmark/evaluators.js";
+import { performanceFeedbackCue } from "../domain/performance_feedback.js";
 import {
 	answerHumanQuestion,
 	ensureLedgers,
@@ -226,7 +227,18 @@ function runTick(options?: {
 				if (enableAdvisory && decision.advisory_needed) {
 					const { value, receipt } = invokeAgyStructured({
 						name: "resident-supervisor-advisory",
-						prompt: buildCompactAdvisoryPrompt(decision.anomalies),
+						prompt: buildCompactAdvisoryPrompt(
+							decision.anomalies,
+							(
+								[
+									"byosan_money",
+									"yawa_archive",
+									"humanity_observatory",
+								] as const
+							)
+								.map(performanceFeedbackCue)
+								.filter(Boolean),
+						),
 						schema: SupervisorAdvisorySchema,
 						model: AGY_DEFAULT_MODEL,
 					});

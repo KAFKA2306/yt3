@@ -26,6 +26,7 @@ export type DiscoverySourceRow = {
 
 export type DiscoverySourcesDocument = {
 	schema_version: "byosan_discovery_sources_v1";
+	source_failure_policy: "warn_and_continue_require_one_healthy_source";
 	sources: DiscoverySourceRow[];
 };
 

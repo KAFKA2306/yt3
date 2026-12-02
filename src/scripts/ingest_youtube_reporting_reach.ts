@@ -330,7 +330,7 @@ async function setupReachJob(profileName: YouTubeProfileName) {
 	console.log(`Created and verified channel reach job: ${created.data.id}`);
 }
 
-async function ingestReachReports(profileName: YouTubeProfileName) {
+export async function ingestReachReports(profileName: YouTubeProfileName) {
 	const { profile, auth } = await createYouTubeOAuthClient(profileName);
 	await assertYouTubeChannelMatchesProfile(auth, profile);
 	const reporting = google.youtubereporting({ version: "v1", auth });

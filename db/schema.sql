@@ -184,6 +184,8 @@ CREATE TABLE IF NOT EXISTS youtube_analytics (
     subscribers_lost INTEGER,
     first_3s_audience_watch_ratio REAL,
     first_3s_audience_watch_ratio_evidence_json TEXT,
+    first_30s_audience_watch_ratio REAL,
+    first_30s_audience_watch_ratio_evidence_json TEXT,
     card_impressions INTEGER,
     card_clicks INTEGER,
     card_click_rate REAL,
