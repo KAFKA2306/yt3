@@ -36,6 +36,7 @@ import {
 	type YawaCharacter,
 	yawaAudit,
 } from "../domain/yawa_daily.js";
+import { installPrepareLockSignalCleanup } from "../domain/yawa_prepare_lock.js";
 import { ROOT } from "../io/core.js";
 import { invokeCreativeStructured } from "../io/creative.js";
 
@@ -1218,6 +1219,7 @@ async function prepare(date: string, slot?: string): Promise<void> {
 	const dir = path.join(bucket, name);
 	fs.ensureDirSync(dir);
 	const lock = acquireLock(dir);
+	const removeLockHandlers = installPrepareLockSignalCleanup(lock);
 	let stage = "preflight";
 	try {
 		const existingState = path.join(dir, "publish", "state.json");
@@ -1308,7 +1310,7 @@ async function prepare(date: string, slot?: string): Promise<void> {
 		}
 		throw error;
 	} finally {
-		fs.removeSync(lock);
+		removeLockHandlers();
 	}
 }
 
