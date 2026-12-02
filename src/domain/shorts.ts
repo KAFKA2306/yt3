@@ -92,6 +92,111 @@ export function buildShortMetadata(input: {
 	};
 }
 
+const SHORT_WIDTH = 1080;
+const SHORT_HEIGHT = 1920;
+const HOOK_FONT_SIZE = 44;
+const HOOK_MAX_CHARS_PER_LINE = 18;
+const HOOK_MAX_LINES = 2;
+const HOOK_TOP = 1300;
+const HOOK_LINE_HEIGHT = 54;
+const HOOK_BOX_PADDING = 24;
+const SHORT_SAFE_ZONE = {
+	left: 70,
+	right: 940,
+	top: 150,
+	bottom: 1500,
+} as const;
+const SHORT_SOURCE_VIEWPORT = {
+	x: (SHORT_WIDTH - 760) / 2,
+	y: (SHORT_HEIGHT - 428) / 2,
+	width: 760,
+	height: 428,
+} as const;
+
+export type ShortHookLayout = {
+	lines: string[];
+	font_size: number;
+	line_height: number;
+	safe_zone: typeof SHORT_SAFE_ZONE;
+	source_viewport: typeof SHORT_SOURCE_VIEWPORT;
+	box: { x: number; y: number; width: number; height: number };
+	text_bounds: { x: number; y: number; width: number; height: number };
+};
+
+/** Wrap hook text and fail closed unless its measured conservative bounds fit
+ * the Shorts mobile-safe region (left/right edges, top chrome, and bottom UI).
+ */
+export function layoutShortHook(value: string): ShortHookLayout {
+	if (
+		Array.from(value.normalize("NFC")).some((character) => {
+			const codePoint = character.codePointAt(0) ?? 0;
+			return codePoint < 32 || codePoint === 127;
+		})
+	) {
+		throw new Error("SHORT_HOOK_LAYOUT_CONTROL_CHARACTER");
+	}
+	const characters = Array.from(
+		value.normalize("NFC").replace(/\s+/g, " ").trim(),
+	);
+	if (!characters.length) throw new Error("SHORT_HOOK_LAYOUT_EMPTY");
+	const lines: string[] = [];
+	for (
+		let index = 0;
+		index < characters.length;
+		index += HOOK_MAX_CHARS_PER_LINE
+	) {
+		lines.push(
+			characters.slice(index, index + HOOK_MAX_CHARS_PER_LINE).join(""),
+		);
+	}
+	if (lines.length > HOOK_MAX_LINES) {
+		throw new Error(
+			`SHORT_HOOK_LAYOUT_TOO_MANY_LINES: ${lines.length} exceeds ${HOOK_MAX_LINES}`,
+		);
+	}
+	const textWidth =
+		Math.max(...lines.map((line) => Array.from(line).length)) * HOOK_FONT_SIZE;
+	const textHeight = lines.length * HOOK_LINE_HEIGHT;
+	const textX = Math.round((SHORT_WIDTH - textWidth) / 2 - 40);
+	const box = {
+		x: textX - HOOK_BOX_PADDING,
+		y: HOOK_TOP - HOOK_BOX_PADDING,
+		width: textWidth + HOOK_BOX_PADDING * 2,
+		height: textHeight + HOOK_BOX_PADDING * 2,
+	};
+	const text_bounds = {
+		x: textX,
+		y: HOOK_TOP,
+		width: textWidth,
+		height: textHeight,
+	};
+	if (
+		SHORT_SOURCE_VIEWPORT.x < SHORT_SAFE_ZONE.left ||
+		SHORT_SOURCE_VIEWPORT.x + SHORT_SOURCE_VIEWPORT.width >
+			SHORT_SAFE_ZONE.right ||
+		SHORT_SOURCE_VIEWPORT.y < SHORT_SAFE_ZONE.top ||
+		SHORT_SOURCE_VIEWPORT.y + SHORT_SOURCE_VIEWPORT.height >
+			SHORT_SAFE_ZONE.bottom ||
+		box.x < SHORT_SAFE_ZONE.left ||
+		box.x + box.width > SHORT_SAFE_ZONE.right ||
+		box.y < SHORT_SAFE_ZONE.top ||
+		box.y + box.height > SHORT_SAFE_ZONE.bottom
+	) {
+		throw new Error(
+			`SHORT_HOOK_LAYOUT_OUT_OF_SAFE_ZONE: ${JSON.stringify(box)}`,
+		);
+	}
+	return {
+		lines,
+		font_size: HOOK_FONT_SIZE,
+		line_height: HOOK_LINE_HEIGHT,
+		safe_zone: SHORT_SAFE_ZONE,
+		source_viewport: SHORT_SOURCE_VIEWPORT,
+		box,
+		text_bounds,
+	};
+}
+
 function sha256(file: string): Promise<string> {
 	return new Promise((resolve, reject) => {
 		const hash = createHash("sha256");
@@ -146,6 +251,7 @@ export async function generateVerticalShort(input: {
 	if (!title)
 		throw new Error(`Full episode title is missing for ${input.runId}`);
 	const hook = shortCaptionHook(input.runDir, title);
+	const hookLayout = layoutShortHook(hook);
 	const shortMetadata = buildShortMetadata({
 		title,
 		hook,
@@ -157,7 +263,7 @@ export async function generateVerticalShort(input: {
 	const outputDir = input.outputDir ?? path.join(input.runDir, "shorts");
 	fs.ensureDirSync(outputDir);
 	const captionPath = path.join(outputDir, "caption.txt");
-	fs.writeFileSync(captionPath, hook.replace(/[\r\n]/g, " "));
+	fs.writeFileSync(captionPath, hookLayout.lines.join("\n"));
 	const output = path.join(outputDir, "short.mp4");
 	const partial = path.join(outputDir, "short.partial.mp4");
 	const font = path.join(ROOT, "assets/fonts/IBMPlexSansJP-Regular.otf");
@@ -182,11 +288,10 @@ export async function generateVerticalShort(input: {
 	}
 	const durationSeconds = Math.min(60, sourceDuration);
 	const filter = [
-		"scale=1080:1920:force_original_aspect_ratio=increase",
-		"crop=1080:1920",
-		"fps=30",
-		`drawtext=fontfile=${font}:textfile=${captionPath}:expansion=none:fontcolor=white:borderw=3:bordercolor=black:fontsize=58:x=(w-text_w)/2:y=h*0.78:box=1:boxcolor=black@0.45:boxborderw=24`,
-	].join(",");
+		`color=c=0x181922:s=${SHORT_WIDTH}x${SHORT_HEIGHT}:r=30:d=${durationSeconds}[background]`,
+		`[0:v]fps=30,scale=${SHORT_SOURCE_VIEWPORT.width}:${SHORT_SOURCE_VIEWPORT.height}:force_original_aspect_ratio=decrease[foreground]`,
+		`[background][foreground]overlay=(W-w)/2:(H-h)/2,drawtext=fontfile=${font}:textfile=${captionPath}:expansion=none:fontcolor=white:borderw=3:bordercolor=black:fontsize=${HOOK_FONT_SIZE}:line_spacing=${hookLayout.line_height - HOOK_FONT_SIZE}:x=(w-text_w)/2-40:y=${HOOK_TOP}:box=1:boxcolor=black@0.62:boxborderw=${HOOK_BOX_PADDING}[outv]`,
+	].join(";");
 	try {
 		run("ffmpeg", [
 			"-y",
@@ -198,10 +303,10 @@ export async function generateVerticalShort(input: {
 			sourceVideo,
 			"-t",
 			String(durationSeconds),
-			"-vf",
+			"-filter_complex",
 			filter,
 			"-map",
-			"0:v:0",
+			"[outv]",
 			"-map",
 			"0:a?",
 			"-c:v",
@@ -267,6 +372,13 @@ export async function generateVerticalShort(input: {
 			width: 1080,
 			height: 1920,
 			caption_hook: hook,
+			caption_layout: hookLayout,
+			layout_contract: {
+				source_frame: "fully-contained-in-760x428",
+				source_viewport: SHORT_SOURCE_VIEWPORT,
+				safe_zone: SHORT_SAFE_ZONE,
+				text_layout_verified: true,
+			},
 			metadata: shortMetadata,
 			generated_at: new Date().toISOString(),
 		},

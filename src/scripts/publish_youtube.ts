@@ -1,7 +1,10 @@
 import path from "node:path";
 import { PublishAgent } from "../domain/agents/publish.js";
 import { syncRunIsolated } from "../domain/audio_syndication.js";
-import { recordVerifiedEvolutionRun } from "../domain/evolution_tracking.js";
+import {
+	recordVerifiedEvolutionRun,
+	recordVerifiedShortRun,
+} from "../domain/evolution_tracking.js";
 import { type AgentState, AgentStateSchema } from "../domain/types.js";
 import { loadYouTubeProfileEnv } from "../domain/youtube_profiles.js";
 import { AssetStore } from "../io/core.js";
@@ -103,11 +106,16 @@ async function main() {
 					`[EVOLUTION_TRACKING_UNAVAILABLE] run=${runId} error=${trackingError instanceof Error ? trackingError.message : String(trackingError)}`,
 				);
 			}
-			await publishRequiredPublicShort({
+			const shortVideoId = await publishRequiredPublicShort({
 				profileName: product,
 				runId,
 				runDir: store.runDir,
 				mainPublication: results.youtube,
+			});
+			recordVerifiedShortRun({
+				runId,
+				runDir: store.runDir,
+				shortVideoId,
 			});
 		}
 		if (product) await syncRunIsolated(product, runId.split("/")[1] ?? runId);
