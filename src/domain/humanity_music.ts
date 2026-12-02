@@ -108,26 +108,81 @@ export const HumanityJizuraPlanSchema = z.object({
 });
 export type HumanityJizuraPlan = z.infer<typeof HumanityJizuraPlanSchema>;
 
-export function alignJizuraOpeningHookToLyrics(
+export function alignJizuraMarkersToLyrics(
 	plan: HumanityJizuraPlan,
 	lyrics: string,
-): { plan: HumanityJizuraPlan; adjustment?: { from: string; to: string } } {
+): {
+	plan: HumanityJizuraPlan;
+	adjustments: Array<{ field: string; from: string; to: string }>;
+} {
 	const normalize = (value: string) =>
 		value.normalize("NFKC").replace(/[\s\p{P}\p{S}]/gu, "");
-	const opening = normalize(plan.visual_arc.opening_hook);
-	if (opening && normalize(lyrics).includes(opening)) return { plan };
-	const firstLyric = lyrics
-		.split(/\r?\n/u)
-		.map((line) => line.trim())
-		.find(Boolean);
-	if (!firstLyric)
-		throw new Error("JIZURA alignment requires non-empty lyrics");
+	const normalizedLyrics = normalize(lyrics);
+	const adjustments: Array<{ field: string; from: string; to: string }> = [];
+	const alignQuotedMarker = (
+		field: "clue_lyric" | "climax_lyric",
+		marker: string,
+	): string => {
+		const normalizedMarker = normalize(marker);
+		if (normalizedMarker && normalizedLyrics.includes(normalizedMarker))
+			return marker;
+		const quoted = marker.match(/[「『]([^」』]+)[」』]/u)?.[1]?.trim();
+		if (quoted && normalizedLyrics.includes(normalize(quoted))) return quoted;
+		throw new Error(`JIZURA ${field} marker is absent from lyrics: ${marker}`);
+	};
+	let openingHook = plan.visual_arc.opening_hook;
+	const normalizedOpening = normalize(openingHook);
+	if (!normalizedOpening || !normalizedLyrics.includes(normalizedOpening)) {
+		const quoted = openingHook.match(/[「『]([^」』]+)[」』]/u)?.[1]?.trim();
+		if (quoted && normalizedLyrics.includes(normalize(quoted))) {
+			openingHook = quoted;
+		} else {
+			const firstLyric = lyrics
+				.split(/\r?\n/u)
+				.map((line) => line.trim())
+				.find(Boolean);
+			if (!firstLyric)
+				throw new Error("JIZURA alignment requires non-empty lyrics");
+			openingHook = firstLyric;
+		}
+	}
+	if (openingHook !== plan.visual_arc.opening_hook) {
+		adjustments.push({
+			field: "opening_hook",
+			from: plan.visual_arc.opening_hook,
+			to: openingHook,
+		});
+	}
+	const clueLyric = alignQuotedMarker("clue_lyric", plan.visual_arc.clue_lyric);
+	if (clueLyric !== plan.visual_arc.clue_lyric) {
+		adjustments.push({
+			field: "clue_lyric",
+			from: plan.visual_arc.clue_lyric,
+			to: clueLyric,
+		});
+	}
+	const climaxLyric = alignQuotedMarker(
+		"climax_lyric",
+		plan.visual_arc.climax_lyric,
+	);
+	if (climaxLyric !== plan.visual_arc.climax_lyric) {
+		adjustments.push({
+			field: "climax_lyric",
+			from: plan.visual_arc.climax_lyric,
+			to: climaxLyric,
+		});
+	}
 	return {
 		plan: {
 			...plan,
-			visual_arc: { ...plan.visual_arc, opening_hook: firstLyric },
+			visual_arc: {
+				...plan.visual_arc,
+				opening_hook: openingHook,
+				clue_lyric: clueLyric,
+				climax_lyric: climaxLyric,
+			},
 		},
-		adjustment: { from: plan.visual_arc.opening_hook, to: firstLyric },
+		adjustments,
 	};
 }
 

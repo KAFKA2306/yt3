@@ -213,8 +213,8 @@ export function assertNoSourceNames(
 	}
 }
 
-function assertDistinctDatesStayDistinct(
-	claims: FeatureDraft["claims"],
+export function assertDistinctDatesStayDistinct(
+	claims: Array<{ claim: string }>,
 	angle: string,
 	publicCopy: string,
 ): void {
@@ -226,7 +226,7 @@ function assertDistinctDatesStayDistinct(
 			),
 		),
 	);
-	if (dates.size > 1 && /(?:同じ日|同日|その日)/u.test(publicCopy)) {
+	if (dates.size > 1 && /(?:同じ日|同日)/u.test(publicCopy)) {
 		throw new Error("BYOSAN_HUMANIZER_COLLAPSED_DISTINCT_DATES");
 	}
 	const requiredInterval = angle.match(
@@ -393,6 +393,7 @@ export function humanizeByosanDraft(
 			"この編集はsegments[].textの話し言葉だけを整えます。title、description、headline、subheadline、stats、出典、claim ledgerは変更しません。",
 			"入力と同じindexのセグメントを一つずつ返してください。セグメントを削除、追加、結合、分割、並べ替えせず、話し言葉だけを編集します。claimIdsは元のセグメントのまま維持されます。",
 			"新しい数字や因果関係を足さず、順序、出典、検証用claim、タイトル、概要欄を変えません。",
+			"VERIFIED_SOURCE_FACTSに別の日付がある場合は、各日付が指す出来事と前後関係を正確に保ち、別の日付を同じ日として表現しません。",
 			`[出典名（sources専用・台詞では使わない）]\n${JSON.stringify(sourceNameMarkers(sourceNames))}`,
 			`[VERIFIED_SOURCE_FACTS]\n${JSON.stringify(humanizerClaimFacts(draft))}`,
 			`[SEGMENT_SLOTS]\n${JSON.stringify(

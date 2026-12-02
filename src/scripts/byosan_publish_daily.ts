@@ -132,6 +132,12 @@ export function runByosanPublishDaily(deps: PublishDailyDeps): void {
 	const existingRecord = fs.existsSync(file)
 		? ReadyRecordSchema.parse(fs.readJsonSync(file))
 		: null;
+	const attemptedPublication =
+		existingRecord?.status === "PUBLISH_ATTEMPTED"
+			? findPublishedByosanRunForDate(deps.root, `${date}-daily${suffix}`)
+			: null;
+	const retryingVerifiedFullUpload =
+		attemptedPublication?.runId === runId && attemptedPublication.verified;
 	// PREPARE_FAILED means nothing was published, so a same-date retry re-prepares.
 	const record =
 		existingRecord && existingRecord.status !== "PREPARE_FAILED"
@@ -145,7 +151,7 @@ export function runByosanPublishDaily(deps: PublishDailyDeps): void {
 					}
 				: prepareRun(deps, date, runId, file);
 	if (queuedPackage && !existingRecord) writeRecord(file, record);
-	if (record.status !== "READY") {
+	if (record.status !== "READY" && !retryingVerifiedFullUpload) {
 		throw new Error(
 			`SAME_DATE_RETRY_BLOCKED: ${runId} status=${record.status} reason=${record.reason ?? "none"}`,
 		);
