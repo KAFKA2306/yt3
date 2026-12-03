@@ -778,6 +778,139 @@ function concatEntry(file: string): string {
 	return `file '${file.replace(/'/g, "'\\''")}'`;
 }
 
+function trimOpeningSilence(audioPath: string): boolean {
+	const temporary = path.join(
+		path.dirname(audioPath),
+		`.${path.basename(audioPath, ".wav")}.${process.pid}.trim.wav`,
+	);
+	const originalSeconds = probeSeconds(audioPath);
+	try {
+		run("opening-audio-trim", [
+			"ffmpeg",
+			"-y",
+			"-loglevel",
+			"error",
+			"-i",
+			audioPath,
+			"-af",
+			"silenceremove=start_periods=1:start_duration=0.30:start_threshold=-48dB:start_silence=0.2",
+			"-ar",
+			"48000",
+			"-ac",
+			"1",
+			temporary,
+		]);
+		assertPlayable(temporary);
+		const trimmedSeconds = probeSeconds(temporary);
+		if (originalSeconds - trimmedSeconds <= 0.05) return false;
+		fs.renameSync(temporary, audioPath);
+		console.log(
+			"[yawa] trimmed " +
+				(originalSeconds - trimmedSeconds).toFixed(3) +
+				"s of opening silence",
+		);
+		return true;
+	} finally {
+		if (fs.existsSync(temporary)) fs.removeSync(temporary);
+	}
+}
+
+function trimPerformanceBoundarySilence(audioPath: string): boolean {
+	const originalSeconds = probeSeconds(audioPath);
+	const scan = run("performance-silence-scan", [
+		"ffmpeg",
+		"-hide_banner",
+		"-nostats",
+		"-i",
+		audioPath,
+		"-af",
+		"silencedetect=noise=-48dB:d=0.1",
+		"-f",
+		"null",
+		"-",
+	]);
+	const silencePairs = [
+		...scan.matchAll(
+			/silence_start:\s*([0-9.]+).*?silence_end:\s*([0-9.]+).*?silence_duration:\s*([0-9.]+)/gs,
+		),
+	].map((match) => ({
+		start: Number(match[1]),
+		end: Number(match[2]),
+		duration: Number(match[3]),
+	}));
+	const leading = silencePairs.find(
+		(pair) => pair.start <= 0.05 && pair.duration > 0.35,
+	);
+	const lastPair = silencePairs[silencePairs.length - 1];
+	const trailing =
+		lastPair &&
+		originalSeconds - lastPair.end <= 0.05 &&
+		lastPair.duration > 0.35
+			? lastPair
+			: undefined;
+	const trimStart = leading ? Math.max(0, leading.duration - 0.2) : 0;
+	const trimEnd = trailing ? Math.max(0, trailing.duration - 0.2) : 0;
+	if (trimStart + trimEnd <= 0.05) return false;
+	const end = originalSeconds - trimEnd;
+	if (end - trimStart < 0.5) {
+		throw new StepFailure(
+			"tts-audio-boundary-check",
+			"performance is mostly silent",
+		);
+	}
+	const temporary = path.join(
+		path.dirname(audioPath),
+		"." +
+			path.basename(audioPath, ".wav") +
+			"." +
+			process.pid +
+			".boundary.wav",
+	);
+	try {
+		run("performance-boundary-trim", [
+			"ffmpeg",
+			"-y",
+			"-loglevel",
+			"error",
+			"-i",
+			audioPath,
+			"-af",
+			"atrim=start=" +
+				trimStart.toFixed(6) +
+				":end=" +
+				end.toFixed(6) +
+				",asetpts=PTS-STARTPTS",
+			"-ar",
+			"48000",
+			"-ac",
+			"1",
+			temporary,
+		]);
+		assertPlayable(temporary);
+		const trimmedSeconds = probeSeconds(temporary);
+		if (
+			Math.abs(originalSeconds - trimmedSeconds - (trimStart + trimEnd)) > 0.05
+		) {
+			throw new StepFailure(
+				"tts-audio-boundary-check",
+				"audio trim did not match detected silence",
+			);
+		}
+		fs.renameSync(temporary, audioPath);
+		console.log(
+			"[yawa] trimmed " +
+				trimStart.toFixed(3) +
+				"s leading and " +
+				trimEnd.toFixed(3) +
+				"s trailing TTS silence from " +
+				path.basename(audioPath),
+		);
+		return true;
+	} finally {
+		if (fs.existsSync(temporary)) fs.removeSync(temporary);
+	}
+}
+
 function renderAudio(draft: ScriptDraft, dir: string, device: Device): string {
 	const ttsDir = path.join(dir, "tts");
 	fs.ensureDirSync(ttsDir);
@@ -875,11 +1008,18 @@ function renderAudio(draft: ScriptDraft, dir: string, device: Device): string {
 			"first spoken performance must begin at t=0 and finish within 15 seconds",
 		);
 	}
+	const openingSilenceTrimmed = trimOpeningSilence(openingPerformance);
+	let performanceSilenceTrimmed = openingSilenceTrimmed;
+	for (const item of batchItems) {
+		performanceSilenceTrimmed =
+			trimPerformanceBoundarySilence(item.output_wav) ||
+			performanceSilenceTrimmed;
+	}
 	for (const pause of batchPauses) assertPlayable(pause.output_wav);
 	const list = path.join(ttsDir, "concat.txt");
 	writeTextAtomic(list, `${files.join("\n")}\n`);
 	const raw = path.join(ttsDir, "joined.wav");
-	if (!fs.existsSync(raw)) {
+	if (performanceSilenceTrimmed || !fs.existsSync(raw)) {
 		const temp = path.join(ttsDir, `.joined.${process.pid}.tmp.wav`);
 		try {
 			run("audio-concat", [
@@ -906,7 +1046,7 @@ function renderAudio(draft: ScriptDraft, dir: string, device: Device): string {
 		}
 	} else assertPlayable(raw);
 	const output = path.join(dir, "final_mix.wav");
-	if (fs.existsSync(output)) {
+	if (!performanceSilenceTrimmed && fs.existsSync(output)) {
 		assertPlayable(output);
 		return output;
 	}

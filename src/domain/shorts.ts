@@ -276,7 +276,16 @@ export function splitJapaneseCaption(text: string): string[] {
 	if (!compact) return [];
 	const chars = Array.from(compact);
 	if (chars.length <= SHORT_CAPTION_MAX_CHARS) return [compact];
-	const clauses = compact.match(/[^、。！？!?…]+[、。！？!?…]?/gu) ?? [compact];
+	const clauses: string[] = [];
+	let clause = "";
+	for (const character of compact) {
+		clause += character;
+		if (/[\u3001\u3002\uFF01\uFF1F!?\u2026]/u.test(character)) {
+			clauses.push(clause);
+			clause = "";
+		}
+	}
+	if (clause) clauses.push(clause);
 	const groups: string[] = [];
 	let current = "";
 	for (const clause of clauses) {

@@ -301,26 +301,30 @@ def render(audio: Path, script_path: Path, tts_dir: Path, output: Path) -> None:
                     const cut=base.cuts.find(c=>c.line===i&&c.layout!=='interlude');
                     if(!cut) throw new Error(`JIZURA cue ${i} has no planned cut`);
                     const isTurn=i===pivot;
-                    const locked={utext:cut.text,layout:'quote',enter:'blur',
+                    const locked={utext:cut.utext,layout:'quote',enter:'blur',
                         exit:isTurn?'blur':'drift',hold:'still',params:cut.params,decor:[],
                         treat:'none',treatP:{},cam:cut.cam,camP:cut.camP,weightGrow:cut.weightGrow,
                         scheme:i<pivot?0:1,seed:cut.seed,bg:'none',bgP:{},
                         inDur:cut.inDur,outDur:cut.outDur};
-                    p.overrides[String(i)]={lock:true,lockedCuts:[locked],decor:[],bg:'none'};
+                    p.overrides[String(i)]={single:true,lock:true,lockedCuts:[locked],decor:[],bg:'none'};
                 }
-                let selected=null, checked=0, selectedCuts=[];
+                let selected=null, checked=0, selectedCuts=[], diagnostic=null;
                 for(let n=0;n<1024;n++) {
                     const seed=(project.seed+n)>>>0;
-                    const cuts=J.plan({...p,seed},{duration}).cuts.filter(c=>c.line>=0);
+                    const cuts=J.plan({...p,seed},{duration}).cuts.filter(c=>c.line>=0 && c.layout!=='interlude');
                     const before=cuts.filter(c=>c.line<pivot);
                     const turn=cuts.filter(c=>c.line===pivot);
                     const after=cuts.filter(c=>c.line>pivot);
                     checked++;
+                    if(n===0) diagnostic={cutCount:cuts.length,pivot,before:before.length,turn:turn.length,after:after.length,
+                        mismatchedBefore:before.filter(c=>c.scheme!==0).map(c=>c.line).slice(0,5),
+                        mismatchedTurn:turn.filter(c=>c.scheme!==1).map(c=>c.line).slice(0,5),
+                        mismatchedAfter:after.filter(c=>c.scheme!==1).map(c=>c.line).slice(0,5)};
                     if(turn.length&&before.every(c=>c.scheme===0)&&turn.every(c=>c.scheme===1)&&after.every(c=>c.scheme===1)) {
                         selected=seed; selectedCuts=cuts; break;
                     }
                 }
-                if(selected==null) throw new Error('JIZURA could not find a seed with one quiet-to-warm turn');
+                if(selected==null) throw new Error('JIZURA could not find a seed with one quiet-to-warm turn; ' + JSON.stringify(diagnostic));
                 p.seed=selected;
                 return {project:p, count, checked, before: selectedCuts.filter(c=>c.line<pivot).length,
                     turn: selectedCuts.filter(c=>c.line===pivot).length,
