@@ -17,10 +17,11 @@ Dec. 2 Byosan attempts were real failures, not skips: 13:52, 14:02, and 14:07 fa
 - The Dec. 3 official `task byosan:publish-daily` path produced Full `V9qXgJaJON4`. YouTube read-back recorded it `VERIFIED` and public under the Dec. 3 DRAM topic; Byosan playlist `PLPJ1Pep51p0M` membership is verified. The upload receipt has no processing-status value, so YouTube processing status is UNVERIFIED.
 - The same run did not deliver a Short. The Short stage failed with `SHORT_CAPTION_NO_COMPLETE_PHRASE_WITHIN_LIMIT`; no Short receipt or cross-link was created. Because the 19:48 JST cutoff had passed, no further upload attempt was made. Dec. 3 Full + Short delivery is therefore incomplete.
 - Dec. 3 Humanity slot `2000` and Yawa date `2026-12-03` resolve to separate run IDs. Their Dec. 3 preflights passed with service PATH/HF_HOME and both daily queue lookups were empty; the Dec. 2 replacement markers cannot satisfy those paths. Both scheduled services use the GPU-exclusive wrapper, which checks its free-VRAM requirement at admission. This confirms current inputs and date isolation, not future GPU availability.
-- At 19:51 JST, `local-llm.service` was inactive and NVIDIA reported 12,288 MiB total, 1,120 MiB used, and 10,996 MiB free. The service restarted during earlier production but the wrapper stopped it on exit; no further GPU work was started. `main` and `origin/main` both point to `9122c198eb36e1cd66a480c6b7457d35a21618e4` at this report revision; protected `ADD`, `MERGE`, and `REPLACE` remain untracked and untouched.
+- At 19:51 JST, `local-llm.service` was inactive and NVIDIA reported 12,288 MiB total, 1,120 MiB used, and 10,996 MiB free. The service restarted during earlier production but the wrapper stopped it on exit; no further GPU work was started. The code revision `9122c198eb36e1cd66a480c6b7457d35a21618e4` had been pushed to `origin/main`; report commits followed. Protected `ADD`, `MERGE`, and `REPLACE` remain untracked and untouched.
 
 ## Commits
 
 - `d89887b47c5f66c2b4ac4053dd12b6086d7d491b` — isolate daily slots by exact run date.
 - `9122c198eb36e1cd66a480c6b7457d35a21618e4` — retry unpublished Byosan attempts safely.
-- A report-only commit records the final Full/Short outcome and resource check.
+- `e96ed6dac8a446d8709ff049ce56907b72312983` — record final Full/Short outcome and resource check.
+- This follow-up report commit corrects the code and report revision relationship.
