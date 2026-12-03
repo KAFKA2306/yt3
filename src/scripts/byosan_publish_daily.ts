@@ -148,6 +148,20 @@ function hasVerifiedDailyShortDelivery(
 	}
 }
 
+function hasUnresolvedPublishIntent(root: string, runId: string): boolean {
+	const publishDir = path.join(root, "runs", runId, "publish");
+	if (
+		fs.existsSync(path.join(publishDir, "upload_intent.json")) ||
+		fs.existsSync(path.join(publishDir, "receipt.json"))
+	) {
+		return true;
+	}
+	const statePath = path.join(publishDir, "state.json");
+	if (!fs.existsSync(statePath)) return false;
+	const state = fs.readJsonSync(statePath) as Record<string, unknown>;
+	return state.phase !== "NOT_STARTED";
+}
+
 function writeRecord(file: string, record: ReadyRecord): void {
 	fs.outputJsonSync(file, record, { spaces: 2 });
 }
@@ -222,6 +236,15 @@ export function runByosanPublishDaily(deps: PublishDailyDeps): void {
 	const retryingVerifiedFullUpload = Boolean(
 		publicationEvidence?.runId === runId && publicationEvidence.verified,
 	);
+	const retryingBeforeUploadIntent = Boolean(
+		existingRecord?.status === "PUBLISH_ATTEMPTED" &&
+			!hasUnresolvedPublishIntent(deps.root, runId),
+	);
+	if (retryingBeforeUploadIntent) {
+		console.log(
+			`BYOSAN_PUBLISH_RETRYING_NO_UPLOAD_INTENT date=${date} run=${runId}`,
+		);
+	}
 	if (
 		retryingVerifiedFullUpload &&
 		publicationEvidence?.videoId &&
@@ -258,7 +281,11 @@ export function runByosanPublishDaily(deps: PublishDailyDeps): void {
 						}
 					: prepareRun(deps, date, runId, file);
 	if (queuedPackage && !existingRecord) writeRecord(file, record);
-	if (record.status !== "READY" && !retryingVerifiedFullUpload) {
+	if (
+		record.status !== "READY" &&
+		!retryingVerifiedFullUpload &&
+		!retryingBeforeUploadIntent
+	) {
 		throw new Error(
 			`SAME_DATE_RETRY_BLOCKED: ${runId} status=${record.status} reason=${record.reason ?? "none"}`,
 		);
