@@ -154,10 +154,29 @@ export function selectReadyPackage(
 	domain: ReadyPackageDomain,
 	date: string,
 ): QueueItem | null {
-	const item = readQueue(root).find(
-		(candidate) => candidate.domain === domain && candidate.date === date,
-	);
+	const item = readQueue(root).find((candidate) => {
+		if (candidate.domain !== domain) return false;
+		const [runDomain, runName, ...extra] = candidate.run_id.split("/");
+		const runDate = runName ? dateOf(domain, runName) : null;
+		return (
+			candidate.date === date ||
+			(runDomain === domain && extra.length === 0 && runDate === date)
+		);
+	});
 	if (!item) return null;
+	const [runDomain, runName, ...extra] = item.run_id.split("/");
+	const runDate = runName ? dateOf(domain, runName) : null;
+	if (
+		runDomain !== domain ||
+		extra.length > 0 ||
+		!runDate ||
+		item.date !== runDate ||
+		item.date !== date
+	) {
+		throw new Error(
+			`Ready package slot does not match its run id: run=${item.run_id} queued_domain=${item.domain} queued_date=${item.date} requested_domain=${domain} requested_date=${date}`,
+		);
+	}
 	const video = packageVideo(root, item.run_id);
 	if (path.relative(root, video) !== item.video_path) {
 		throw new Error(`Queued ready package video path changed: ${item.run_id}`);

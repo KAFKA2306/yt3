@@ -51,7 +51,21 @@ export function tokyoClock(now: Date, timezone: string): string {
 }
 
 export function tokyoDate(now: Date, timezone: string): string {
-	return new Intl.DateTimeFormat("en-CA", { timeZone: timezone }).format(now);
+	const parts = new Intl.DateTimeFormat("en", {
+		timeZone: timezone,
+		year: "numeric",
+		month: "2-digit",
+		day: "2-digit",
+	}).formatToParts(now);
+	const part = (type: "year" | "month" | "day") =>
+		parts.find((item) => item.type === type)?.value;
+	const year = part("year");
+	const month = part("month");
+	const day = part("day");
+	if (!year || !month || !day) {
+		throw new Error(`Could not resolve calendar date for timezone ${timezone}`);
+	}
+	return `${year}-${month}-${day}`;
 }
 
 function publishArgs(runId: string): string[] {
@@ -83,6 +97,7 @@ function byosanDailyRunNamesForDate(root: string, date: string): string[] {
 	return fs
 		.readdirSync(bucketDir)
 		.filter((name) => {
+			if (!name.startsWith(prefix)) return false;
 			if (name === prefix) return true;
 			const suffix = name.slice(prefix.length);
 			return suffix.startsWith("-") && /^\d{4}$/.test(suffix.slice(1));
@@ -172,9 +187,12 @@ function prepareRun(
 
 export function runByosanPublishDaily(deps: PublishDailyDeps): void {
 	const date = tokyoDate(deps.now, deps.timezone);
+	console.log(
+		`BYOSAN_PUBLISH_START date=${date} timezone=${deps.timezone} at=${deps.now.toISOString()}`,
+	);
 	if (date < deps.resumeDate) {
 		console.log(
-			`BYOSAN_PUBLISH_SKIPPED_BEFORE_RESUME date=${date} resume_date=${deps.resumeDate}`,
+			`BYOSAN_PUBLISH_SKIPPED reason=before_resume_date date=${date} resume_date=${deps.resumeDate}`,
 		);
 		return;
 	}
@@ -217,7 +235,7 @@ export function runByosanPublishDaily(deps: PublishDailyDeps): void {
 		});
 		if (queuedPackage) consumeReadyPackage(deps.root, runId);
 		console.log(
-			`BYOSAN_PUBLISH_SKIPPED_ALREADY_PUBLISHED=${runId} VIDEO_ID=${publicationEvidence.videoId}`,
+			`BYOSAN_PUBLISH_SKIPPED reason=verified_daily_full_and_short_already_published date=${date} run=${runId} VIDEO_ID=${publicationEvidence.videoId}`,
 		);
 		return;
 	}
