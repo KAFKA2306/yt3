@@ -139,12 +139,6 @@ export async function hydrateOAuthCredentials(
 	auth: InstanceType<typeof google.auth.OAuth2>,
 	profile: YouTubeProfile,
 ) {
-	const refreshToken = process.env.YOUTUBE_REFRESH_TOKEN;
-	if (refreshToken) {
-		auth.setCredentials({ refresh_token: refreshToken });
-		return;
-	}
-
 	const tokenPath = resolveTokenPath(profile);
 	if (await fs.pathExists(tokenPath)) {
 		const saved = await fs.readJson(tokenPath);
@@ -152,6 +146,12 @@ export async function hydrateOAuthCredentials(
 			auth.setCredentials(saved);
 			return;
 		}
+	}
+
+	const refreshToken = process.env.YOUTUBE_REFRESH_TOKEN;
+	if (refreshToken) {
+		auth.setCredentials({ refresh_token: refreshToken });
+		return;
 	}
 
 	throw new Error(
