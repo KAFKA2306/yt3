@@ -203,6 +203,62 @@ describe("byosan daily publish", () => {
 		expect(readyRecord(root).status).toBe("PUBLISHED");
 	});
 
+	test("does not let a prior-day verified daily run suppress today's slot", () => {
+		const root = fs.mkdtempSync(
+			path.join(os.tmpdir(), "byosan-publish-daily-test-"),
+		);
+		tempRoots.push(root);
+		writeByosanConfig(root);
+		const priorRun = "byosan_money/2026-10-12-daily-2300";
+		const priorDir = path.join(root, "runs", priorRun);
+		fs.outputJsonSync(path.join(priorDir, "publish/receipt.json"), {
+			youtube: {
+				status: "uploaded",
+				video_id: "prior-video",
+				channel_id: CHANNEL_ID,
+				privacy_status: "public",
+			},
+		});
+		fs.outputJsonSync(path.join(priorDir, "publish/state.json"), {
+			phase: "VERIFIED",
+			video_id: "prior-video",
+			observed_visibility: "public",
+		});
+		fs.outputJsonSync(
+			path.join(priorDir, "publish/visibility_attestation.json"),
+			{
+				current_privacy_status: "public",
+				channel_id: CHANNEL_ID,
+			},
+		);
+		fs.outputJsonSync(
+			path.join(priorDir, "publish/thumbnail_attestation.json"),
+			{
+				api_update_status: "succeeded",
+			},
+		);
+		fs.outputJsonSync(path.join(priorDir, "shorts/publish_state.json"), {
+			phase: "VERIFIED",
+			main_video_id: "prior-video",
+			short_video_id: "prior-short",
+			crosslink_full_episode: true,
+		});
+		const runner = recordingRunner((args, dir) => {
+			if (args[0] === "byosan:prepare")
+				return { status: 0, output: preparedOutput() };
+			writeReceipt(dir);
+			return { status: 0, output: "" };
+		}, root);
+
+		runByosanPublishDaily(deps(root, runner.runTask));
+
+		expect(runner.calls).toEqual([
+			["byosan:prepare", "DATE=2026-10-13"],
+			["publish", "PROFILE=byosan", "--", RUN_ID],
+		]);
+		expect(readyRecord(root).status).toBe("PUBLISHED");
+	});
+
 	test("does not publish when a required preparation line is missing", async () => {
 		const root = await makeRoot();
 		const runner = recordingRunner(

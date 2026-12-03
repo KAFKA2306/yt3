@@ -77,4 +77,24 @@ describe("ready package queue", () => {
 			/publication attempt/,
 		);
 	});
+
+	test("rejects a queue date marker that does not match the run id date", () => {
+		const root = fixture();
+		const runId = "yawa_archive/yawa-2026-12-02";
+		const queueFile = path.join(root, "data/ready-packages/queue.json");
+		fs.outputJsonSync(queueFile, [
+			{
+				run_id: runId,
+				domain: "yawa_archive",
+				date: "2026-12-03",
+				video_path: "runs/yawa_archive/yawa-2026-12-02/video/video.mp4",
+				video_sha256: "unused",
+				queued_at: "2026-12-02T00:00:00.000Z",
+			},
+		]);
+
+		expect(() =>
+			selectReadyPackage(root, "yawa_archive", "2026-12-03"),
+		).toThrow(/slot does not match its run id/);
+	});
 });
