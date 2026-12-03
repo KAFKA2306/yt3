@@ -335,6 +335,9 @@ describe("byosan daily publish", () => {
 				status: "PUBLISH_ATTEMPTED",
 				recorded_at: NOW_JST_NEXT_DAY.toISOString(),
 			});
+			fs.outputJsonSync(path.join(publishDir(root), "upload_intent.json"), {
+				status: "insert_started",
+			});
 			const runner = recordingRunner(
 				() => ({ status: 0, output: preparedOutput() }),
 				root,
@@ -345,6 +348,24 @@ describe("byosan daily publish", () => {
 			);
 			expect(runner.calls).toEqual([]);
 		}
+	});
+
+	test("retries an attempted run when the prior publish failed before upload intent", async () => {
+		const root = await makeRoot();
+		fs.outputJsonSync(path.join(publishDir(root), "ready.json"), {
+			run_id: RUN_ID,
+			status: "PUBLISH_ATTEMPTED",
+			recorded_at: NOW_JST_NEXT_DAY.toISOString(),
+		});
+		const runner = recordingRunner((args, dir) => {
+			writeReceipt(dir);
+			return { status: 0, output: "" };
+		}, root);
+
+		runByosanPublishDaily(deps(root, runner.runTask));
+
+		expect(runner.calls).toEqual([["publish", "PROFILE=byosan", "--", RUN_ID]]);
+		expect(readyRecord(root).status).toBe("PUBLISHED");
 	});
 
 	test("resumes an attempted run after full upload verification to retry its companion Short", async () => {
