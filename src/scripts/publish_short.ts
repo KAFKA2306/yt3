@@ -9,6 +9,7 @@ import {
 	YOUTUBE_PROFILES,
 	type YouTubeProfileName,
 } from "../domain/youtube_profiles.js";
+import { waitForProcessedPublicVideo } from "../domain/youtube_readiness.js";
 import { ROOT } from "../io/core.js";
 import { ensureYouTubeVideoVisibility } from "../io/utils/youtube_visibility.js";
 
@@ -391,6 +392,20 @@ async function replaceVerifiedShort(input: {
 		};
 		writeState(input.stateFile, state);
 	}
+	const processedShort = await waitForProcessedPublicVideo(
+		youtube,
+		newShortId,
+		profile,
+	);
+	if (
+		!processedShort.snippet?.description?.includes(
+			`https://www.youtube.com/watch?v=${input.input.mainVideoId}`,
+		)
+	) {
+		throw new Error(
+			"Replacement Short Full episode link failed YouTube read-back",
+		);
+	}
 	await updateFullEpisodeDescription(
 		youtube,
 		input.input.mainVideoId,
@@ -427,6 +442,7 @@ export async function publishShortForRun(input: {
 	runId: string;
 	runDir: string;
 	mainVideoId: string;
+	supersedesShortVideoId?: string;
 }): Promise<{
 	status: "PUBLISHED" | "ALREADY_PUBLISHED" | "SKIPPED";
 	shortVideoId?: string;
@@ -448,6 +464,38 @@ export async function publishShortForRun(input: {
 	let existing = fs.existsSync(stateFile)
 		? (fs.readJsonSync(stateFile) as ShortPublishState)
 		: null;
+	const supersedesAlreadyRecorded = Boolean(
+		input.supersedesShortVideoId &&
+			existing?.superseded_short_video_ids?.includes(
+				input.supersedesShortVideoId,
+			),
+	);
+	if (input.supersedesShortVideoId && !supersedesAlreadyRecorded) {
+		if (!/^[A-Za-z0-9_-]{11}$/.test(input.supersedesShortVideoId))
+			throw new Error("Replacement Short ID is invalid");
+		if (existing) {
+			if (
+				existing.phase !== "VERIFIED" ||
+				existing.short_video_id !== input.supersedesShortVideoId
+			) {
+				throw new Error(
+					"Replacement Short state already exists for another video or unresolved upload",
+				);
+			}
+		} else {
+			existing = {
+				schema_version: 1,
+				phase: "VERIFIED",
+				updated_at: new Date().toISOString(),
+				quota_date: quotaDate(new Date()),
+				run_id: input.runId,
+				main_video_id: input.mainVideoId,
+				artifact_sha256: "existing-public-short-awaiting-replacement",
+				short_video_id: input.supersedesShortVideoId,
+				supersedes_short_video_id: input.supersedesShortVideoId,
+			};
+		}
+	}
 	const legacyShortId = LEGACY_SHORT_REPLACEMENTS[input.runId];
 	if (!existing && legacyShortId) {
 		existing = {
@@ -727,17 +775,60 @@ async function prepareOnly(runId: string, outputDir?: string): Promise<void> {
 	);
 }
 
-if (import.meta.main) {
-	const [command, runId, outputDir] = process.argv.slice(2);
-	if (command !== "prepare" || !runId) {
+async function replaceExistingShort(
+	runId: string,
+	oldShortId: string,
+): Promise<void> {
+	const [bucket, runName, ...rest] = runId.split("/");
+	if (
+		!bucket ||
+		!runName ||
+		rest.length ||
+		!["byosan_money", "yawa_archive", "humanity_observatory"].includes(bucket)
+	) {
 		throw new Error(
-			"Usage: bun src/scripts/publish_short.ts prepare <bucket>/<run-id> [output-dir]",
+			"RUN must be <byosan_money|yawa_archive|humanity_observatory>/<run-id>",
 		);
 	}
-	prepareOnly(runId, outputDir ? path.resolve(outputDir) : undefined).catch(
-		(error) => {
+	const profile = Object.values(YOUTUBE_PROFILES).find(
+		(candidate) => candidate.bucket === bucket,
+	);
+	if (!profile) throw new Error(`No YouTube profile matches bucket ${bucket}`);
+	const runDir = path.join(ROOT, "runs", bucket, runName);
+	const receipt = readRecord(path.join(runDir, "publish/receipt.json"));
+	const videoId = (receipt.youtube as Record<string, unknown> | undefined)
+		?.video_id;
+	if (typeof videoId !== "string" || !videoId)
+		throw new Error("Verified full episode receipt is missing video_id");
+	const result = await publishShortForRun({
+		profileName: profile.profileName,
+		runId,
+		runDir,
+		mainVideoId: videoId,
+		supersedesShortVideoId: oldShortId,
+	});
+	if (!result.shortVideoId || result.status === "SKIPPED")
+		throw new Error("Short replacement did not produce a verified video ID");
+	console.log(
+		`[SHORTS_REPLACED] run=${runId} video_id=${result.shortVideoId} superseded=${oldShortId} full_episode=${videoId}`,
+	);
+}
+
+if (import.meta.main) {
+	const [command, runId, arg3] = process.argv.slice(2);
+	if (command === "replace" && runId && arg3) {
+		replaceExistingShort(runId, arg3).catch((error) => {
 			console.error(error instanceof Error ? error.message : String(error));
 			process.exit(1);
-		},
-	);
+		});
+	} else if (command === "prepare" && runId) {
+		prepareOnly(runId, arg3 ? path.resolve(arg3) : undefined).catch((error) => {
+			console.error(error instanceof Error ? error.message : String(error));
+			process.exit(1);
+		});
+	} else {
+		throw new Error(
+			"Usage: bun src/scripts/publish_short.ts prepare <bucket>/<run-id> [output-dir] | replace <bucket>/<run-id> <old-short-id>",
+		);
+	}
 }

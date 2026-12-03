@@ -3,9 +3,15 @@ import os from "node:os";
 import path from "node:path";
 import fs from "fs-extra";
 import {
+	buildShortCaptionTimeline,
 	buildShortMetadata,
+	captionsFromTimedText,
 	layoutShortHook,
+	restoreTruncatedCaption,
+	shortBannerTopic,
 	shortCaptionHook,
+	shortCaptionOffset,
+	splitJapaneseCaption,
 } from "../src/domain/shorts.js";
 
 describe("daily Shorts metadata and hook", () => {
@@ -25,7 +31,7 @@ describe("daily Shorts metadata and hook", () => {
 		expect(metadata.tags).not.toContain("humanity_observatory");
 	});
 
-	test("uses the feature opening hook and limits captions to 32 Japanese characters", () => {
+	test("uses a complete feature opening phrase without an ellipsis cut", () => {
 		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "yt3-short-hook-"));
 		try {
 			fs.ensureDirSync(path.join(dir, "source"));
@@ -34,10 +40,88 @@ describe("daily Shorts metadata and hook", () => {
 			});
 			const hook = shortCaptionHook(dir, "title fallback");
 			expect(hook).toStartWith("輸出が止まると");
-			expect(Array.from(hook).length).toBeLessThanOrEqual(32);
+			expect(Array.from(hook).length).toBeLessThanOrEqual(42);
+			expect(hook).not.toMatch(/(?:\.\.\.|…|⋯)$/u);
 		} finally {
 			fs.removeSync(dir);
 		}
+	});
+
+	test("keeps whole caption phrases intact through the Shorts timeline", () => {
+		const source = "S&P500 は 11.6% の調整が続き、VIX が 35 を超えた。";
+		const phrases = splitJapaneseCaption(source);
+		expect(phrases.join("")).toBe(source);
+		expect(phrases.every((phrase) => Array.from(phrase).length <= 28)).toBe(
+			true,
+		);
+		const timeline = buildShortCaptionTimeline(
+			phrases.map((text, index) => ({
+				start: index * 2,
+				end: index * 2 + 2,
+				text,
+			})),
+			60,
+		);
+		expect(
+			timeline
+				.split("\n")
+				.map((line) => line.slice(line.indexOf("]") + 1))
+				.join(""),
+		).toBe(source);
+		expect(timeline).not.toContain("[間奏");
+	});
+
+	test("rejects cursor or ellipsis-truncated caption cues", () => {
+		for (const text of [
+			"VIX が 35 を超■",
+			"S&P500 は 11.6% の調█",
+			"初め■",
+			"窓の明かり…",
+		]) {
+			expect(() =>
+				buildShortCaptionTimeline([{ start: 0, end: 1, text }], 60),
+			).toThrow("SHORT_CAPTION_INCOMPLETE_OR_CURSOR_CUE");
+		}
+	});
+
+	test("restores a mid-word LRC truncation from its full performance source", () => {
+		expect(
+			restoreTruncatedCaption("S&P500 は 11.6% の調…", [
+				"S&P500 は 11.6% の調整が続き、VIX が 35 を超えた。",
+			]),
+		).toBe("S&P500 は 11.6% の調整が続き、VIX が 35 を超えた。");
+	});
+
+	test("drops Humanity's timestamped interlude marker from lyric captions", () => {
+		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "yt3-humanity-lrc-"));
+		const lrc = path.join(dir, "song.lrc");
+		try {
+			fs.writeFileSync(
+				lrc,
+				"[00:00.00][間奏 8.98秒]\n[00:08.98]改札の音が背中で遠い\n[00:13.48]ほどけた靴ひもを結びなおして\n",
+			);
+			expect(captionsFromTimedText(lrc)).toEqual([
+				{ start: 8.98, end: 13.48, text: "改札の音が背中で遠い" },
+				{ start: 13.48, end: 15.88, text: "ほどけた靴ひもを結びなおして" },
+			]);
+		} finally {
+			fs.removeSync(dir);
+		}
+	});
+
+	test("keeps Humanity lyric cues on their source timestamps", () => {
+		expect(shortCaptionOffset("humanity_observatory", false, 1.3)).toBe(0);
+		expect(shortCaptionOffset("yawa_archive", false, 1.3)).toBe(1.3);
+		expect(shortCaptionOffset("byosan_money", true, 1.3)).toBe(3.1);
+	});
+
+	test("wraps the full Yawa topic cleanly inside its two-line banner", () => {
+		const title = "日向はるかと焼きたてクッキーを作る休日";
+		const lines = shortBannerTopic(title, "fallback").split("\n");
+		expect(lines).toHaveLength(2);
+		expect(lines.join("")).toBe(title);
+		expect(lines.every((line) => Array.from(line).length <= 18)).toBe(true);
+		expect(lines.join("")).not.toMatch(/(?:\.\.\.|…|⋯)$/u);
 	});
 
 	test("wraps edge-length hook text into 14-character lines inside the safe zone", () => {

@@ -71,8 +71,17 @@ export function shortCaptionHook(runDir: string, title: string): string {
 		lyrics?.trim() ??
 		title;
 	const compact = source.replace(/\s+/g, " ").trim();
-	const chars = Array.from(compact);
-	return chars.length > 32 ? `${chars.slice(0, 31).join("")}…` : compact;
+	return completeShortPhrase(compact, 42);
+}
+
+function completeShortPhrase(value: string, maxChars: number): string {
+	const text = value.trim();
+	if (Array.from(text).length <= maxChars) return text;
+	const clause = text.match(
+		new RegExp(`^.{1,${maxChars}}?[。！？!?]`, "u"),
+	)?.[0];
+	if (clause) return clause;
+	throw new Error("SHORT_CAPTION_NO_COMPLETE_PHRASE_WITHIN_LIMIT");
 }
 
 export function buildShortMetadata(input: {
@@ -97,6 +106,7 @@ export function buildShortMetadata(input: {
 }
 
 const CAPTION_MAX_CHARS_PER_LINE = 14;
+const SHORT_CAPTION_MAX_CHARS = CAPTION_MAX_CHARS_PER_LINE * 2;
 const CAPTION_FONT_SIZE = 57;
 const SHORT_SAFE_ZONE = {
 	left: 64,
@@ -149,7 +159,7 @@ export function layoutShortHook(value: string): ShortHookLayout {
 		);
 	}
 	const textWidth = 812;
-	const textHeight = Math.max(1, lines.length) * 76;
+	const textHeight = Math.max(1, lines.length) * 70;
 	const text_bounds = {
 		x: 80,
 		y: 800,
@@ -186,7 +196,7 @@ function parseAssTime(value: string): number {
 	);
 }
 
-function captionsFromTimedText(file: string): TimedCaption[] {
+export function captionsFromTimedText(file: string): TimedCaption[] {
 	const source = fs.readFileSync(file, "utf8");
 	if (/\.ass$/i.test(file)) {
 		return source
@@ -222,23 +232,79 @@ function captionsFromTimedText(file: string): TimedCaption[] {
 				.replace(/<[^>]+>/g, "")
 				.replace(/\s+/g, " ")
 				.trim();
-			return text ? [{ start: seconds, end: seconds + 2.4, text }] : [];
+			return text &&
+				!/^[.…⋯]+$/u.test(text) &&
+				!/^\[間奏\s*[\d.]+秒\]$/u.test(text)
+				? [{ start: seconds, end: seconds + 2.4, text }]
+				: [];
 		})
 		.sort((a, b) => a.start - b.start);
 	return rows.map((cue, index) => ({
 		...cue,
-		end: Math.min(cue.end, rows[index + 1]?.start ?? cue.end),
+		end: rows[index + 1]?.start ?? cue.end,
 	}));
 }
 
-function splitJapaneseCaption(text: string): string[] {
-	const chars = Array.from(text.replace(/\s+/g, " ").trim());
+export function restoreTruncatedCaption(
+	text: string,
+	sources: string[],
+): string {
+	if (!/(?:…|⋯|\.\.\.)$/u.test(text)) return text;
+	const prefix = text.replace(/(?:…|⋯|\.\.\.)+$/u, "").trim();
+	const source = sources
+		.map((candidate) => ({ candidate, index: candidate.indexOf(prefix) }))
+		.find((match) => prefix && match.index >= 0);
+	if (!source) throw new Error("SHORT_CAPTION_TRUNCATION_SOURCE_NOT_FOUND");
+	return source.candidate.slice(source.index).trim();
+}
+
+function timedCaptionSourceTexts(runDir: string): string[] {
+	const script = record(path.join(runDir, "script.json"));
+	const chapters = Array.isArray(script.chapters) ? script.chapters : [];
+	return chapters.flatMap((chapter) => {
+		const performances = Array.isArray((chapter as JsonRecord).performances)
+			? ((chapter as JsonRecord).performances as JsonRecord[])
+			: [];
+		return performances
+			.map((performance) => text(performance.text))
+			.filter((value): value is string => Boolean(value));
+	});
+}
+
+export function splitJapaneseCaption(text: string): string[] {
+	const compact = text.replace(/\s+/g, " ").trim();
+	if (!compact) return [];
+	const chars = Array.from(compact);
+	if (chars.length <= SHORT_CAPTION_MAX_CHARS) return [compact];
+	const clauses = compact.match(/[^、。！？!?…]+[、。！？!?…]?/gu) ?? [compact];
 	const groups: string[] = [];
-	for (let index = 0; index < chars.length; index += CAPTION_MAX_CHARS_PER_LINE)
-		groups.push(
-			chars.slice(index, index + CAPTION_MAX_CHARS_PER_LINE).join(""),
-		);
+	let current = "";
+	for (const clause of clauses) {
+		if (Array.from(clause).length > SHORT_CAPTION_MAX_CHARS)
+			throw new Error("SHORT_CAPTION_PHRASE_EXCEEDS_28_CHARACTERS");
+		if (
+			current &&
+			Array.from(current + clause).length > SHORT_CAPTION_MAX_CHARS
+		) {
+			groups.push(current);
+			current = "";
+		}
+		current += clause;
+	}
+	if (current) groups.push(current);
+	if (groups.join("") !== compact)
+		throw new Error("SHORT_CAPTION_PHRASE_SPLIT_LOST_SOURCE_TEXT");
 	return groups;
+}
+
+export function shortCaptionOffset(
+	domain: string,
+	hasByosanPanel: boolean,
+	openingEnd: number,
+): number {
+	if (hasByosanPanel) return 3.1;
+	if (domain === "humanity_observatory") return 0;
+	return openingEnd;
 }
 
 function timedCaptions(runDir: string, duration: number): TimedCaption[] {
@@ -252,14 +318,17 @@ function timedCaptions(runDir: string, duration: number): TimedCaption[] {
 		.map((name) => path.join(runDir, name))
 		.find((file) => fs.existsSync(file));
 	if (!source) throw new Error(`No timed captions are available for ${runDir}`);
+	const sourceTexts = timedCaptionSourceTexts(runDir);
 	const result: TimedCaption[] = [];
 	for (const cue of captionsFromTimedText(source)) {
 		if (cue.start >= duration) continue;
 		const end = Math.min(duration, cue.end);
 		if (end <= cue.start) continue;
-		const chunks = splitJapaneseCaption(cue.text);
+		const chunks = splitJapaneseCaption(
+			restoreTruncatedCaption(cue.text, sourceTexts),
+		);
 		const sourceInterval = (end - cue.start) / chunks.length;
-		const interval = Math.min(2, sourceInterval);
+		const interval = sourceInterval;
 		chunks.forEach((text, index) => {
 			const start = cue.start + sourceInterval * index;
 			result.push({
@@ -280,17 +349,24 @@ function timedCaptions(runDir: string, duration: number): TimedCaption[] {
 function wrapCaption(text: string): string {
 	const chars = Array.from(text);
 	const lines: string[] = [];
-	for (let index = 0; index < chars.length; index += CAPTION_MAX_CHARS_PER_LINE)
-		lines.push(chars.slice(index, index + CAPTION_MAX_CHARS_PER_LINE).join(""));
+	const lineCount = Math.max(
+		1,
+		Math.ceil(chars.length / CAPTION_MAX_CHARS_PER_LINE),
+	);
+	const charsPerLine = Math.ceil(chars.length / lineCount);
+	for (let index = 0; index < chars.length; index += charsPerLine)
+		lines.push(chars.slice(index, index + charsPerLine).join(""));
 	return lines.join("\n");
 }
 
-function shortBannerTopic(title: string, fallback: string): string {
+export function shortBannerTopic(title: string, fallback: string): string {
 	const firstTitle = title.split(/[|｜]/, 1)[0]?.trim() || fallback;
 	const chars = Array.from(firstTitle);
-	return chars.length <= CAPTION_MAX_CHARS_PER_LINE
-		? firstTitle
-		: `${chars.slice(0, CAPTION_MAX_CHARS_PER_LINE - 1).join("")}…`;
+	if (chars.length <= 18) return firstTitle;
+	if (chars.length > 40)
+		throw new Error("SHORT_BANNER_TOPIC_EXCEEDS_40_CHARACTERS");
+	const middle = Math.ceil(chars.length / 2);
+	return `${chars.slice(0, middle).join("")}\n${chars.slice(middle).join("")}`;
 }
 
 function lrcTimestamp(seconds: number): string {
@@ -298,6 +374,24 @@ function lrcTimestamp(seconds: number): string {
 	const minutes = Math.floor(centiseconds / 6000);
 	const remainder = centiseconds % 6000;
 	return `[${String(minutes).padStart(2, "0")}:${String(Math.floor(remainder / 100)).padStart(2, "0")}.${String(remainder % 100).padStart(2, "0")}]`;
+}
+
+export function buildShortCaptionTimeline(
+	captions: TimedCaption[],
+	duration: number,
+): string {
+	return captions
+		.map((cue) => {
+			const text = cue.text.trim();
+			if (!text || /[■█]$|(?:\.\.\.|…|⋯)$/u.test(text))
+				throw new Error("SHORT_CAPTION_INCOMPLETE_OR_CURSOR_CUE");
+			if (Array.from(text).length > SHORT_CAPTION_MAX_CHARS)
+				throw new Error("SHORT_CAPTION_CUE_EXCEEDS_TWO_LINES");
+			if (!Number.isFinite(cue.start) || cue.start < 0 || cue.start >= duration)
+				throw new Error("SHORT_CAPTION_TIMELINE_INVALID_START");
+			return `${lrcTimestamp(cue.start)}${text}`;
+		})
+		.join("\n");
 }
 
 function byosanOpeningPanel(runDir: string): {
@@ -340,7 +434,7 @@ function byosanOpeningPanel(runDir: string): {
 			`${leftLabel} ${leftValue}`,
 			`${rightLabel} ${rightValue}`,
 			thirdBullet,
-		].map((item) => Array.from(item).slice(0, 14).join("")),
+		],
 		leftLabel,
 		leftValue,
 		rightLabel: rightLabel,
@@ -488,7 +582,11 @@ export async function generateVerticalShort(input: {
 				end: 0.1 + (index + 1) * 1.2,
 				text,
 			}));
-	const captionOffset = byosanPanel ? 3.1 : openingEnd;
+	const captionOffset = shortCaptionOffset(
+		domain,
+		Boolean(byosanPanel),
+		openingEnd,
+	);
 	const captionRows = [
 		...intro,
 		...cues.map((cue) => ({
@@ -498,27 +596,10 @@ export async function generateVerticalShort(input: {
 		})),
 	].filter((cue) => cue.start < durationSeconds - 0.35);
 	const lrcPath = path.join(outputDir, "short.lrc");
-	const lrcRows: string[] = [];
-	for (let index = 0; index < captionRows.length; index += 1) {
-		const cue = captionRows[index];
-		if (!cue) throw new Error("SHORT_CAPTION_ROW_MISSING");
-		const nextStart = Math.min(
-			captionRows[index + 1]?.start ?? durationSeconds,
-			durationSeconds,
-		);
-		const visibleEnd = Math.min(
-			cue.end,
-			cue.start + 1.95,
-			durationSeconds - 0.05,
-		);
-		lrcRows.push(
-			`${lrcTimestamp(cue.start)}${wrapCaption(cue.text).replace(/\n/g, " ")}`,
-		);
-		const gap = nextStart - visibleEnd;
-		if (gap > 0.04)
-			lrcRows.push(`${lrcTimestamp(visibleEnd)}[間奏 ${gap.toFixed(2)}s]`);
-	}
-	fs.writeFileSync(lrcPath, `${lrcRows.join("\n")}\n`);
+	fs.writeFileSync(
+		lrcPath,
+		`${buildShortCaptionTimeline(captionRows, durationSeconds)}\n`,
+	);
 	const captionBounds = { x: 80, y: 800, width: 812, height: 220 };
 	let templateAudit: JsonRecord = {};
 	try {
@@ -555,7 +636,6 @@ export async function generateVerticalShort(input: {
 		if (
 			jizuraAudit.tool !== "jizura" ||
 			Number(templateAudit.caption_count) < 1 ||
-			Number(templateAudit.max_phrase_seconds) > 2.05 ||
 			safeZone.left !== SHORT_SAFE_ZONE.left ||
 			safeZone.right !== SHORT_SAFE_ZONE.right ||
 			safeZone.top !== SHORT_SAFE_ZONE.top ||

@@ -252,6 +252,16 @@ tasks:
         fi
       - bun src/scripts/publish_short.ts prepare "{{.RUN}}" {{if .OUT}}"{{.OUT}}"{{end}}
 
+  shorts:replace:
+    desc: "Publish a QA-verified Short replacement for a processed public Full episode and privatize the superseded Short (RUN=<bucket>/<run-id> OLD_SHORT_ID=<id>)"
+    cmds:
+      - |
+        if [ -z "{{.RUN}}" ] || [ -z "{{.OLD_SHORT_ID}}" ]; then
+          echo "RUN=<bucket>/<run-id> and OLD_SHORT_ID=<id> are required" >&2
+          exit 2
+        fi
+      - bun src/scripts/publish_short.ts replace "{{.RUN}}" "{{.OLD_SHORT_ID}}"
+
   audio:sync:
     desc: "Retry yt3 audio syndication for prepared and published runs (default: latest 3 valid runs per show; --all or --run <show>/<run-id>)"
     cmds: ["bun src/scripts/sync_audio_feeds.ts {{.CLI_ARGS}}"]
