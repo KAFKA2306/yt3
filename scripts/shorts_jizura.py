@@ -35,12 +35,18 @@ THEMES = {
         "title": "雨晴はうの人類観測所",
         "scheme": {
             "bg": "#172847", "fg": "#FFFDF8", "sub": "#D7E2F2",
-            "accent": "#F4B7C1", "accent2": "#9EC8F1", "ink": "#FFFDF8",
-            "dim": "#243956", "ghostA": "#F4B7C1", "ghostB": "#9EC8F1",
+            "accent": "#A9C8EE", "accent2": "#9EC8F1", "ink": "#FFFDF8",
+            "dim": "#243956", "ghostA": "#A9C8EE", "ghostB": "#9EC8F1",
         },
+        "scheme_variants": [
+            {"bg": "#172847", "dim": "#243956"},
+            {"bg": "#1A2B46", "dim": "#263854"},
+            {"bg": "#1C2F4C", "dim": "#293D5A"},
+            {"bg": "#182A45", "dim": "#253751"},
+        ],
         "fx": {"motion": 0.30, "glitch": 0, "chroma": 0.02, "decor": 0.18,
                "density": 0.24, "texture": 0.24, "flash": False, "onTwos": False,
-               "koma": 0, "hud": "off", "bgSwitch": 0.12, "hideNo": True, "hideTime": True},
+               "koma": 0, "hud": "off", "bgSwitch": 1, "hideNo": True, "hideTime": True},
     },
     "yawa_archive": {
         "style": "noir",
@@ -71,18 +77,31 @@ def install_short_template(page, topic: str, domain: str) -> None:
             const fontOf = st => st.fonts.display?.[0] || st.fonts.body?.[0] || st.fonts.serif?.[0];
             J.LAYOUTS.shortCaption = {
                 name: 'Native Short Caption',
-                fits: n => n >= 1 && n <= 14,
+                fits: n => n >= 1 && n <= 28,
                 plan: (rng, cut, st) => ({font:fontOf(st)}),
                 render(env) {
                     const {W,H,sc}=env, text=String(env.cut.text||'').replace(/\\s+/g,' ').trim();
-                    const count=[...text].length;
-                    if (!count || count > 14) throw new Error('Short caption must contain 1..14 characters');
-                    const size=Math.min(78, 800 / Math.max(1,count));
+                    const chars=[...text];
+                    if (!chars.length || chars.length > 28) throw new Error('Short caption must contain 1..28 complete characters');
+                    const lines=[];
+                    const lineCount=Math.max(1,Math.ceil(chars.length/14));
+                    const charsPerLine=Math.ceil(chars.length/lineCount);
+                    for(let i=0;i<chars.length;i+=charsPerLine) lines.push(chars.slice(i,i+charsPerLine).join(''));
+                    const maxLine=Math.max(...lines.map(line=>[...line].length));
+                    const size=Math.min(68,760/Math.max(1,maxLine));
                     const metric=/(?:\\d|％|%|VIX|S&P|\\b\\d)/i.test(text);
                     const y=H*0.49;
-                    const bb=J.mainDraw(env,{text,font:env.cut.params.font,size,x:captionCenter,y,
-                        align:'center',track:0.02,color:metric?sc.accent:sc.fg,
-                        stroke:Math.max(1.5,size*0.045),strokeColor:sc.bg,shadow:{color:'rgba(0,0,0,0.65)',blur:size*0.12,dx:0,dy:size*0.035}});
+                    let bb=null;
+                    lines.forEach((line,index)=>{
+                        const lineBox=J.mainDraw(env,{text:line,font:env.cut.params.font,size,
+                            x:captionCenter,y:y+(index-(lines.length-1)/2)*size*1.12,
+                            align:'center',track:0.02,color:metric?sc.accent:sc.fg,enter:'cut',
+                            stroke:Math.max(1.5,size*0.045),strokeColor:sc.bg,
+                            shadow:{color:'rgba(0,0,0,0.65)',blur:size*0.12,dx:0,dy:size*0.035}});
+                        if(!bb) bb=lineBox;
+                        else if(lineBox) bb={x0:Math.min(bb.x0,lineBox.x0),y0:Math.min(bb.y0,lineBox.y0),
+                            x1:Math.max(bb.x1,lineBox.x1),y1:Math.max(bb.y1,lineBox.y1)};
+                    });
                     const u=J.E.outExpo(J.clamp(env.lt/0.22))*(1-J.E.inCubic(env.pOut));
                     if (u>0) {
                         env.line([[captionCenter-210,H*0.56],[captionCenter-210+420*u,H*0.56]],sc.accent,4,0.9,false);
@@ -97,7 +116,7 @@ def install_short_template(page, topic: str, domain: str) -> None:
                     if (plan.H <= plan.W || opt.transparent) return;
                     const scale=opt.scale||1;
                     ctx.save(); ctx.setTransform(scale,0,0,scale,0,0); ctx.globalAlpha=1;
-                    const accent=domain==='humanity_observatory'?'#F4B7C1':domain==='yawa_archive'?'#D9A875':'#71C5E8';
+                    const accent=domain==='humanity_observatory'?'#A9C8EE':domain==='yawa_archive'?'#D9A875':'#71C5E8';
                     ctx.globalAlpha=0.34;
                     if(domain==='byosan_money') {
                         ctx.strokeStyle='rgba(113,197,232,0.48)'; ctx.lineWidth=2;
@@ -140,12 +159,21 @@ def install_short_template(page, topic: str, domain: str) -> None:
                     const shimmer=0.035*Math.sin(t*1.8);
                     ctx.fillStyle='rgba(5,15,31,0.94)'; ctx.beginPath(); ctx.roundRect(x,y,w,h,20); ctx.fill();
                     ctx.strokeStyle='rgba(255,255,255,0.22)'; ctx.lineWidth=2; ctx.stroke();
-                    ctx.fillStyle='#FFD36A'; ctx.fillRect(x,y,10,h);
-                    ctx.fillStyle='rgba(255,211,106,'+(0.32+shimmer)+')'; ctx.fillRect(x+18,y+18,5,h-36);
-                    ctx.font='700 43px sans-serif'; ctx.textAlign='center'; ctx.textBaseline='middle';
+                    const bannerAccent=domain==='humanity_observatory'?'#A9C8EE':'#FFD36A';
+                    ctx.fillStyle=bannerAccent; ctx.fillRect(x,y,10,h);
+                    ctx.globalAlpha=0.32+shimmer; ctx.fillStyle=bannerAccent; ctx.fillRect(x+18,y+18,5,h-36); ctx.globalAlpha=1;
+                    const topicLines=String(topic).split('\\n');
+                    if(topicLines.length>2) throw new Error('Short banner topic must fit within two lines');
+                    ctx.font='700 43px sans-serif';
+                    const widest=Math.max(1,...topicLines.map(line=>ctx.measureText(line).width));
+                    const topicSize=Math.min(43,790*43/widest);
+                    ctx.font=`700 ${topicSize}px sans-serif`; ctx.textAlign='center'; ctx.textBaseline='middle';
                     ctx.lineJoin='round'; ctx.lineWidth=5; ctx.strokeStyle='rgba(5,15,31,0.95)';
-                    ctx.strokeText(topic,captionCenter,y+h/2,790);
-                    ctx.fillStyle='#FFF9E8'; ctx.fillText(topic,captionCenter,y+h/2,790);
+                    topicLines.forEach((line,index)=>{
+                        const lineY=y+h/2+(index-(topicLines.length-1)/2)*topicSize*1.04;
+                        ctx.strokeText(line,captionCenter,lineY);
+                        ctx.fillStyle='#FFF9E8'; ctx.fillText(line,captionCenter,lineY);
+                    });
                     ctx.restore();
                 };
                 J.Renderer.prototype.__yt3NativeShortBanner=true;
@@ -193,7 +221,8 @@ def render(source_video: Path, lrc: Path, output: Path, domain: str,
             "title": topic, "artist": artist or theme["title"], "lyrics": "",
             "style": theme["style"], "mood": "editorial" if domain != "yawa_archive" else "calm",
             "extra": False, "wa": False, "horror": False, "kinetic": True,
-            "typo": True, "lang": "ja", "keyBg": "off", "unify": True,
+            "typo": True, "lang": "ja", "keyBg": "off",
+            "unify": domain != "humanity_observatory",
             "typeset": True, "seed": seed, "aspect": "9:16", "res": 1080,
             "fps": 30, "includeAudio": False,
             "colors": {"enabled": True, "accentOn": True, "accent": theme["scheme"]["accent"],
@@ -210,13 +239,14 @@ def render(source_video: Path, lrc: Path, output: Path, domain: str,
                 page = browser.new_page(accept_downloads=True)
                 page.goto(JIZURA_HTML.as_uri(), wait_until="load")
                 page.evaluate(
-                    """({style, scheme}) => {
+                    """({style, scheme, variants}) => {
                         const pack = J.STYLES?.[style];
                         if (!pack?.schemes?.length) throw new Error('JIZURA style pack missing');
-                        pack.schemes[0] = {...pack.schemes[0], ...scheme};
-                        if (pack.schemes[1]) pack.schemes[1] = {...pack.schemes[1], ...scheme};
+                        pack.schemes = pack.schemes.map((base,index) => ({...base, ...scheme,
+                            ...(variants?.length ? variants[index % variants.length] : {})}));
                     }""",
-                    {"style": theme["style"], "scheme": theme["scheme"]},
+                    {"style": theme["style"], "scheme": theme["scheme"],
+                     "variants": theme.get("scheme_variants", [])},
                 )
                 install_short_template(page, topic, domain)
                 import_project(page, project)
@@ -246,15 +276,17 @@ def render(source_video: Path, lrc: Path, output: Path, domain: str,
                         if (!count) throw new Error('Native Short has no timed caption lines');
                         const overrides={};
                         for(let i=0;i<count;i++) if(!parsed.lines[i].interlude) overrides[String(i)]={single:true,layout:'shortCaption',
-                            enter:'type',exit:'cut',hold:'still',decor:[],bg:'none',cam:'push'};
+                            enter:'cut',exit:'cut',hold:'still',decor:[],bg:'none',cam:'push'};
                         const base=J.plan({...p,overrides},{duration:60});
                         for(let i=0;i<count;i++) {
                             if(parsed.lines[i].interlude) continue;
                             const cut=base.cuts.find(c=>c.line===i&&c.layout==='shortCaption');
                             if(!cut) throw new Error(`Native Short caption ${i} has no JIZURA cut`);
-                            if([...cut.text].length>14) throw new Error(`Caption exceeds 14 characters: ${cut.text}`);
+                            if([...cut.text].length>28) throw new Error(`Caption exceeds 28 characters: ${cut.text}`);
+                            if(/[■█]$|(?:\.\.\.|…|⋯)$/u.test(cut.text)) throw new Error(`Incomplete or cursor caption: ${cut.text}`);
+                            if(cut.enter!=='cut') throw new Error(`Short caption must enter as a complete phrase: ${cut.text}`);
                             const params={...cut.params,font:st.fonts.display?.[0]||st.fonts.body?.[0]||st.fonts.serif?.[0]};
-                            const locked={utext:cut.utext||cut.text,layout:'shortCaption',enter:'type',exit:'cut',hold:'still',
+                            const locked={utext:cut.utext||cut.text,layout:'shortCaption',enter:'cut',exit:'cut',hold:'still',
                                 inDur:cut.inDur,outDur:cut.outDur,params,decor:[],treat:'none',treatP:{},bg:'none',bgP:{},
                                 cam:'push',camP:{},scheme:cut.scheme,seed:cut.seed,events:[]};
                             overrides[String(i)]={lock:true,lockedSeed:overrides[String(i)].lockedSeed,lockedCuts:[locked],single:true,
@@ -283,12 +315,20 @@ def render(source_video: Path, lrc: Path, output: Path, domain: str,
                 plan_audit = page.evaluate(
                     """() => {
                         const project=JSON.parse(localStorage.getItem('jizura.project.v1')||'null');
+                        const st=J.resolveStyle(project);
                         const plan=J.plan(project,{duration:60});
                         const cuts=plan.cuts.filter(c=>c.line>=0&&c.layout==='shortCaption');
                         if(!cuts.length) throw new Error('Short JIZURA plan has no caption cuts');
-                        if(cuts.some(c=>[...c.text].length>14||c.start<0||c.end<=c.start)) throw new Error('Short JIZURA plan failed caption timing/length checks');
+                        if(cuts.some(c=>c.enter!=='cut')) throw new Error('Short JIZURA plan requires whole-phrase cut entrances');
+                        if(cuts.some(c=>[...c.text].length>28||/[■█]$|(?:\\.\\.\\.|…|⋯)$/u.test(c.text)||c.enter==='type'||c.start<0||c.end<=c.start)) throw new Error('Short JIZURA plan failed complete-phrase caption checks');
+                        const backgrounds=cuts.map(c=>String(st.schemes[c.scheme % st.schemes.length]?.bg||'').toLowerCase());
+                        const backgroundSchemeChanges=backgrounds.slice(1).filter((bg,index)=>bg!==backgrounds[index]).length;
+                        const allowedHumanityBackgrounds=['#172847','#1a2b46','#1c2f4c','#182a45'];
+                        if(project.style==='paper'&&(backgrounds.some(bg=>!allowedHumanityBackgrounds.includes(bg))||backgroundSchemeChanges<Math.ceil((backgrounds.length-1)*0.8)))
+                            throw new Error(`Humanity Short requires calm slate background transitions with no pink palette: ${JSON.stringify({backgrounds,backgroundSchemeChanges,schemes:st.schemes.map(s=>s.bg),fx:project.fx})}`);
                         return {caption_count:cuts.length,min_phrase_seconds:Math.min(...cuts.map(c=>c.dur)),
                             max_phrase_seconds:Math.max(...cuts.map(c=>c.dur)),topic_safe_zone:{left:64,right:910,top:220,bottom:1480},
+                            background_scheme_changes:backgroundSchemeChanges,
                             text_bounds:{x:80,y:800,width:812,height:220},banner_bounds:{x:80,y:232,width:812,height:116}};
                     }"""
                 )
