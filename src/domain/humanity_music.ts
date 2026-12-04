@@ -186,6 +186,35 @@ export function alignJizuraMarkersToLyrics(
 	};
 }
 
+export function plantJizuraClueInOpeningLyrics(
+	plan: HumanityJizuraPlan,
+	lyrics: string,
+): { lyrics: string; inserted: boolean; line?: string } {
+	const normalize = (value: string) =>
+		value.normalize("NFKC").replace(/[\s\p{P}\p{S}]/gu, "");
+	const lines = lyrics.split(/\r?\n/u);
+	const opening = normalize(plan.visual_arc.opening_hook);
+	const clue = normalize(plan.visual_arc.clue_lyric);
+	const openingIndex = lines.findIndex(
+		(line) => opening && normalize(line).includes(opening),
+	);
+	const clueIndex = lines.findIndex(
+		(line) => clue && normalize(line).includes(clue),
+	);
+	const sungLineIndexes = lines.flatMap((line, index) =>
+		line.trim() ? [index] : [],
+	);
+	const openingPosition = sungLineIndexes.indexOf(openingIndex);
+	const cluePosition = sungLineIndexes.indexOf(clueIndex);
+	if (openingPosition !== 0 || cluePosition < 0 || cluePosition <= 1) {
+		return { lyrics, inserted: false };
+	}
+	const clueLine = lines[clueIndex]?.trim();
+	if (!clueLine) return { lyrics, inserted: false };
+	lines.splice(openingIndex + 1, 0, clueLine);
+	return { lyrics: lines.join("\n"), inserted: true, line: clueLine };
+}
+
 export const HumanityJizuraPlanRecordSchema = HumanityJizuraPlanSchema.extend({
 	version: z.literal(1),
 	generation_id: z.string().min(1),

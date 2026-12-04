@@ -9,6 +9,7 @@ import {
 	loadYawaCast,
 	loadYawaConfig,
 	preparationAction,
+	replaceYawaOpeningPerformances,
 	ScriptDraftSchema,
 	sanitizeSpokenText,
 	shouldGenerateYawaImages,
@@ -263,6 +264,16 @@ describe("Yawa fixed cast and thumbnail defaults", () => {
 
 	test("requires an immediate situation or mystery instead of a greeting", () => {
 		expect(validateYawaOpeningHook(draft())).toEqual([]);
+		const concreteMystery = draft({
+			performances: [
+				{
+					voice_id: "worker",
+					text: "閉店したのに、奥の本棚からページをめくる音がする。",
+				},
+				{ voice_id: "worker", text: "さっき鍵をかけたはずなのに。" },
+			],
+		});
+		expect(validateYawaOpeningHook(concreteMystery)).toEqual([]);
 		const greeting = draft({
 			performances: [
 				{ voice_id: "worker", text: "こんばんは、お疲れさま。" },
@@ -272,6 +283,51 @@ describe("Yawa fixed cast and thumbnail defaults", () => {
 		expect(validateYawaOpeningHook(greeting)).toEqual([
 			"opening hook starts with a greeting instead of the situation",
 			"opening hook lacks an immediate situation or mystery in its first two performances",
+		]);
+	});
+
+	test("repairs only the first two performance texts and acting", () => {
+		const original = draft({
+			performances: [
+				{ voice_id: "worker", text: "こんばんは。", acting: "soft" },
+				{ voice_id: "worker", text: "雨が降ってるね。" },
+				{ voice_id: "worker", text: "この時計、止まったままだ。" },
+			],
+		});
+		const repaired = replaceYawaOpeningPerformances(original, [
+			{
+				text: "この鍵、閉めたはずなのにまた開いてる。",
+				acting: "quiet surprise",
+			},
+			{ text: "奥の本棚から、ページをめくる音もする。" },
+		]);
+		expect(
+			repaired.performances?.map((performance) => performance.text),
+		).toEqual([
+			"この鍵、閉めたはずなのにまた開いてる。",
+			"奥の本棚から、ページをめくる音もする。",
+			"この時計、止まったままだ。",
+		]);
+		expect(repaired.performances?.[0]).toMatchObject({
+			voice_id: "worker",
+			acting: "quiet surprise",
+		});
+		expect(validateYawaOpeningHook(repaired)).toEqual([]);
+		expect(() => replaceYawaOpeningPerformances(original, [])).toThrow(
+			"exactly two",
+		);
+		const shortOpening = draft({
+			performances: [{ voice_id: "worker", text: "こんばんは。" }],
+		});
+		const expanded = replaceYawaOpeningPerformances(shortOpening, [
+			{ text: "この鍵、閉めたはずなのにまた開いてる。" },
+			{ text: "奥の本棚からページをめくる音がする。" },
+		]);
+		expect(
+			flattenPerformances(expanded).map((performance) => performance.text),
+		).toEqual([
+			"この鍵、閉めたはずなのにまた開いてる。",
+			"奥の本棚からページをめくる音がする。",
 		]);
 	});
 });

@@ -256,6 +256,70 @@ export function flattenPerformances(draft: ScriptDraft): Performance[] {
 	];
 }
 
+export function replaceYawaOpeningPerformances(
+	draft: ScriptDraft,
+	updates: Array<{ text: string; acting?: string }>,
+): ScriptDraft {
+	if (updates.length !== 2)
+		throw new Error("opening repair must contain exactly two performances");
+	let index = 0;
+	const replace = (performances: Performance[]) =>
+		performances.map((performance) => {
+			if (index >= updates.length) return performance;
+			const update = updates[index++];
+			return {
+				...performance,
+				text: update?.text ?? performance.text,
+				...(update?.acting === undefined ? {} : { acting: update.acting }),
+			};
+		});
+	const repaired: ScriptDraft = {
+		...draft,
+		...(draft.performances
+			? { performances: replace(draft.performances) }
+			: {}),
+		...(draft.chapters
+			? {
+					chapters: draft.chapters.map((chapter) => ({
+						...chapter,
+						performances: replace(chapter.performances),
+					})),
+				}
+			: {}),
+	};
+	if (index === 1) {
+		const first = flattenPerformances(repaired)[0];
+		const update = updates[1];
+		if (!first || !update)
+			throw new Error("opening repair needs at least one existing performance");
+		const second: Performance = {
+			...first,
+			text: update.text,
+			...(update.acting === undefined ? {} : { acting: update.acting }),
+		};
+		if (repaired.performances) {
+			repaired.performances = [...repaired.performances, second];
+		} else if (repaired.chapters?.length) {
+			const [firstChapter, ...chapters] = repaired.chapters;
+			if (!firstChapter)
+				throw new Error("opening repair needs an existing chapter");
+			repaired.chapters = [
+				{
+					...firstChapter,
+					performances: [...firstChapter.performances, second],
+				},
+				...chapters,
+			];
+		} else {
+			throw new Error("opening repair needs at least one existing performance");
+		}
+		index += 1;
+	}
+	if (index !== updates.length)
+		throw new Error("opening repair needs at least two performances");
+	return repaired;
+}
+
 export function validateYawaOpeningHook(draft: ScriptDraft): string[] {
 	const performances = flattenPerformances(draft);
 	const first = performances[0]?.text.trim() ?? "";
@@ -274,11 +338,19 @@ export function validateYawaOpeningHook(draft: ScriptDraft): string[] {
 			"opening hook starts with a greeting instead of the situation",
 		);
 	}
-	if (
-		!/(なんで|なぜ|どうして|何が|何で|誰|どこ|いつ|あれ|これ|違う|変だ|まさか|待って|見て|聞いて|消えた|開かない|落ちた|動いた|鳴った|足音|手紙|鍵|今|ここ)/u.test(
+	const directSituationCue =
+		/(なんで|なぜ|どうして|何が|何で|誰|どこ|いつ|あれ|これ|違う|変だ|まさか|待って|見て|聞いて|消えた|開かない|落ちた|動いた|鳴った|足音|手紙|鍵|今|ここ)/u.test(
 			opening,
-		)
-	) {
+		);
+	const concreteObjectCue =
+		/(本|ページ|しおり|扉|ドア|窓|鍵|手紙|時計|音|声|足音|影|灯り|光|カップ|湯気|椅子|席|棚|箱|写真|文字|机|封筒|廊下|入口|看板)/u.test(
+			opening,
+		);
+	const concreteMismatchCue =
+		/(?:なのに|のに|はずなのに|いつの間に|見当たらない|戻ってきた|増えてる|動いた|鳴った|消えた|開いている)/u.test(
+			opening,
+		) && concreteObjectCue;
+	if (!directSituationCue && !concreteMismatchCue) {
 		failures.push(
 			"opening hook lacks an immediate situation or mystery in its first two performances",
 		);
