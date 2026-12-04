@@ -383,9 +383,11 @@ function wrapCaption(text: string): string {
 }
 
 export function shortBannerTopic(title: string, fallback: string): string {
-	const firstTitle = title.split(/[|｜]/, 1)[0]?.trim() || fallback;
-	const chars = Array.from(firstTitle);
-	if (chars.length <= 18) return firstTitle;
+	const titleTopic = title.split(/[|｜]/, 1)[0]?.trim() || fallback;
+	const source =
+		Array.from(titleTopic).length <= 40 ? titleTopic : fallback.trim();
+	const chars = Array.from(source);
+	if (chars.length <= 18) return source;
 	if (chars.length > 40)
 		throw new Error("SHORT_BANNER_TOPIC_EXCEEDS_40_CHARACTERS");
 	const middle = Math.ceil(chars.length / 2);
@@ -520,7 +522,7 @@ export async function generateVerticalShort(input: {
 		throw new Error(`Full episode title is missing for ${input.runId}`);
 	const hook = shortCaptionHook(input.runDir, title);
 	const hookLayout = layoutShortHook(hook);
-	const topic = Array.from(hook).slice(0, 14).join("");
+	const topic = hook;
 	const shortMetadata = buildShortMetadata({
 		title,
 		hook,
