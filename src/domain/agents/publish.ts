@@ -19,6 +19,7 @@ import {
 } from "../publication_state.js";
 import type { AgentState, AppConfig, PublishResults } from "../types.js";
 import { validateCredentials } from "../validation.js";
+import { buildXCompanionPost } from "../x_companion_post.js";
 import {
 	assertYouTubeChannelMatchesProfile,
 	createYouTubeOAuthClient,
@@ -122,7 +123,11 @@ export class PublishAgent extends BaseAgent {
 		}
 		const twStep = this.config.steps.twitter;
 		if (twStep?.enabled) {
-			results.twitter = await this.postToTwitter(state, this.config);
+			results.twitter = await this.postToTwitter(
+				state,
+				this.config,
+				results.youtube?.video_id,
+			);
 		}
 		this.logOutput(results);
 		if (Object.keys(results).length > 0) {
@@ -574,6 +579,7 @@ export class PublishAgent extends BaseAgent {
 	private async postToTwitter(
 		state: AgentState,
 		cfg: AppConfig,
+		videoId?: string,
 	): Promise<PublishResults["twitter"]> {
 		const twCfg = cfg.steps.twitter;
 		if (!twCfg) throw new Error("Twitter config missing");
@@ -584,7 +590,7 @@ export class PublishAgent extends BaseAgent {
 		if (videoPath && fs.existsSync(videoPath)) {
 			mediaId = await client.v1.uploadMedia(videoPath);
 		}
-		const tweetText = this.createTweetText(metadata);
+		const tweetText = this.createTweetText(metadata, videoId);
 		const tweetPayload = { text: tweetText } as {
 			text: string;
 			media?: { media_ids: string[] };
@@ -607,9 +613,17 @@ export class PublishAgent extends BaseAgent {
 		return new TwitterApi({ appKey, appSecret, accessToken, accessSecret });
 	}
 
-	private createTweetText(metadata?: AgentState["metadata"]) {
-		const tags = (metadata?.tags || []).map((tag) => `#${tag}`).join(" ");
-		return `${metadata?.title || ""}\n\n${tags}`.substring(0, 280);
+	private createTweetText(metadata?: AgentState["metadata"], videoId?: string) {
+		if (!metadata) throw new Error("X_COMPANION_REQUIRES_METADATA");
+		return buildXCompanionPost({
+			title: metadata.title,
+			description: metadata.description,
+			...(videoId
+				? {
+						videoUrl: `https://www.youtube.com/watch?v=${encodeURIComponent(videoId)}`,
+					}
+				: {}),
+		});
 	}
 
 	public previewPublishVideoPath(state: AgentState): string {
