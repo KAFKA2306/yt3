@@ -76,7 +76,7 @@ describe("daily Shorts metadata and hook", () => {
 		const source = "S&P500 は 11.6% の調整が続き、VIX が 35 を超えた。";
 		const phrases = splitJapaneseCaption(source);
 		expect(phrases.join("")).toBe(source);
-		expect(phrases.every((phrase) => Array.from(phrase).length <= 28)).toBe(
+		expect(phrases.every((phrase) => Array.from(phrase).length <= 42)).toBe(
 			true,
 		);
 		const timeline = buildShortCaptionTimeline(
@@ -94,6 +94,22 @@ describe("daily Shorts metadata and hook", () => {
 				.join(""),
 		).toBe(source);
 		expect(timeline).not.toContain("[間奏");
+	});
+
+	test("fits a complete 30-character sentence across three frame-safe lines", () => {
+		const source = "2000年から2026年に組成された米国ファンド609本。";
+		const phrases = splitJapaneseCaption(source);
+		expect(phrases).toEqual([source]);
+		expect(Array.from(phrases[0] ?? "").length).toBeLessThanOrEqual(42);
+		expect(
+			buildShortCaptionTimeline([{ start: 0, end: 2.8, text: source }], 60),
+		).toBe(`[00:00.00]${source}`);
+	});
+
+	test("rejects complete caption sentences that exceed the three-line limit", () => {
+		expect(() => splitJapaneseCaption(`${"あ".repeat(43)}。`)).toThrow(
+			"SHORT_CAPTION_PHRASE_EXCEEDS_42_CHARACTERS",
+		);
 	});
 
 	test("rejects cursor or ellipsis-truncated caption cues", () => {
