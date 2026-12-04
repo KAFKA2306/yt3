@@ -77,12 +77,12 @@ def install_short_template(page, topic: str, domain: str) -> None:
             const fontOf = st => st.fonts.display?.[0] || st.fonts.body?.[0] || st.fonts.serif?.[0];
             J.LAYOUTS.shortCaption = {
                 name: 'Native Short Caption',
-                fits: n => n >= 1 && n <= 28,
+                fits: n => n >= 1 && n <= 42,
                 plan: (rng, cut, st) => ({font:fontOf(st)}),
                 render(env) {
                     const {W,H,sc}=env, text=String(env.cut.text||'').replace(/\\s+/g,' ').trim();
                     const chars=[...text];
-                    if (!chars.length || chars.length > 28) throw new Error('Short caption must contain 1..28 complete characters');
+                    if (!chars.length || chars.length > 42) throw new Error('Short caption must contain 1..42 complete characters');
                     const lines=[];
                     const lineCount=Math.max(1,Math.ceil(chars.length/14));
                     const charsPerLine=Math.ceil(chars.length/lineCount);
@@ -102,6 +102,8 @@ def install_short_template(page, topic: str, domain: str) -> None:
                         else if(lineBox) bb={x0:Math.min(bb.x0,lineBox.x0),y0:Math.min(bb.y0,lineBox.y0),
                             x1:Math.max(bb.x1,lineBox.x1),y1:Math.max(bb.y1,lineBox.y1)};
                     });
+                    if(bb&&(bb.x0<safe.left||bb.x1>safe.right||bb.y0<safe.top||bb.y1>safe.bottom))
+                        throw new Error(`Short caption exceeds mobile safe zone: ${JSON.stringify(bb)}`);
                     const u=J.E.outExpo(J.clamp(env.lt/0.22))*(1-J.E.inCubic(env.pOut));
                     if (u>0) {
                         env.line([[captionCenter-210,H*0.56],[captionCenter-210+420*u,H*0.56]],sc.accent,4,0.9,false);
@@ -282,7 +284,7 @@ def render(source_video: Path, lrc: Path, output: Path, domain: str,
                             if(parsed.lines[i].interlude) continue;
                             const cut=base.cuts.find(c=>c.line===i&&c.layout==='shortCaption');
                             if(!cut) throw new Error(`Native Short caption ${i} has no JIZURA cut`);
-                            if([...cut.text].length>28) throw new Error(`Caption exceeds 28 characters: ${cut.text}`);
+                            if([...cut.text].length>42) throw new Error(`Caption exceeds 42 characters: ${cut.text}`);
                             if(/[■█]$|(?:\.\.\.|…|⋯)$/u.test(cut.text)) throw new Error(`Incomplete or cursor caption: ${cut.text}`);
                             if(cut.enter!=='cut') throw new Error(`Short caption must enter as a complete phrase: ${cut.text}`);
                             const params={...cut.params,font:st.fonts.display?.[0]||st.fonts.body?.[0]||st.fonts.serif?.[0]};
@@ -320,7 +322,7 @@ def render(source_video: Path, lrc: Path, output: Path, domain: str,
                         const cuts=plan.cuts.filter(c=>c.line>=0&&c.layout==='shortCaption');
                         if(!cuts.length) throw new Error('Short JIZURA plan has no caption cuts');
                         if(cuts.some(c=>c.enter!=='cut')) throw new Error('Short JIZURA plan requires whole-phrase cut entrances');
-                        if(cuts.some(c=>[...c.text].length>28||/[■█]$|(?:\\.\\.\\.|…|⋯)$/u.test(c.text)||c.enter==='type'||c.start<0||c.end<=c.start)) throw new Error('Short JIZURA plan failed complete-phrase caption checks');
+                        if(cuts.some(c=>[...c.text].length>42||/[■█]$|(?:\\.\\.\\.|…|⋯)$/u.test(c.text)||c.enter==='type'||c.start<0||c.end<=c.start)) throw new Error('Short JIZURA plan failed complete-phrase caption checks');
                         const backgrounds=cuts.map(c=>String(st.schemes[c.scheme % st.schemes.length]?.bg||'').toLowerCase());
                         const backgroundSchemeChanges=backgrounds.slice(1).filter((bg,index)=>bg!==backgrounds[index]).length;
                         const allowedHumanityBackgrounds=['#172847','#1a2b46','#1c2f4c','#182a45'];
