@@ -120,7 +120,7 @@ export function buildShortMetadata(input: {
 }
 
 const CAPTION_MAX_CHARS_PER_LINE = 14;
-const SHORT_CAPTION_MAX_CHARS = CAPTION_MAX_CHARS_PER_LINE * 2;
+const SHORT_CAPTION_MAX_CHARS = CAPTION_MAX_CHARS_PER_LINE * 3;
 const CAPTION_FONT_SIZE = 57;
 const SHORT_SAFE_ZONE = {
 	left: 64,
@@ -304,7 +304,7 @@ export function splitJapaneseCaption(text: string): string[] {
 	let current = "";
 	for (const clause of clauses) {
 		if (Array.from(clause).length > SHORT_CAPTION_MAX_CHARS)
-			throw new Error("SHORT_CAPTION_PHRASE_EXCEEDS_28_CHARACTERS");
+			throw new Error("SHORT_CAPTION_PHRASE_EXCEEDS_42_CHARACTERS");
 		if (
 			current &&
 			Array.from(current + clause).length > SHORT_CAPTION_MAX_CHARS
@@ -409,7 +409,7 @@ export function buildShortCaptionTimeline(
 			if (!text || /[■█]$|(?:\.\.\.|…|⋯)$/u.test(text))
 				throw new Error("SHORT_CAPTION_INCOMPLETE_OR_CURSOR_CUE");
 			if (Array.from(text).length > SHORT_CAPTION_MAX_CHARS)
-				throw new Error("SHORT_CAPTION_CUE_EXCEEDS_TWO_LINES");
+				throw new Error("SHORT_CAPTION_CUE_EXCEEDS_THREE_LINES");
 			if (!Number.isFinite(cue.start) || cue.start < 0 || cue.start >= duration)
 				throw new Error("SHORT_CAPTION_TIMELINE_INVALID_START");
 			return `${lrcTimestamp(cue.start)}${text}`;
