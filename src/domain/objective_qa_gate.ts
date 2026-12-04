@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import fs from "fs-extra";
+import { auditEditorialValueText } from "./editorial_value.js";
 
 export type ObjectiveQaDomain =
 	| "byosan_money"
@@ -81,16 +82,34 @@ export function evaluateObjectiveQaMetrics(
 			message:
 				"Public metadata contains a generic apology, AI disclaimer, or filler phrase.",
 		});
+	if (auditEditorialValueText(publicText).length)
+		issues.push({
+			code: "metadata_withheld_value",
+			message:
+				"Public metadata withholds the payoff or asks for engagement instead of delivering value inline.",
+		});
 	if (input.contentText && FILLER.test(input.contentText))
 		issues.push({
 			code: "content_filler",
 			message:
 				"Available script or caption text contains a generic apology, AI disclaimer, or filler phrase.",
 		});
+	if (input.contentText && auditEditorialValueText(input.contentText).length)
+		issues.push({
+			code: "content_withheld_value",
+			message:
+				"Available script or caption text withholds its payoff or uses engagement bait.",
+		});
 	if (!Number.isFinite(metrics.duration) || metrics.duration <= 0)
 		issues.push({
 			code: "duration_invalid",
 			message: "Media duration is missing or invalid.",
+		});
+	if (input.short && metrics.duration < 30)
+		issues.push({
+			code: "short_duration_below_completion_threshold",
+			message:
+				"Short media must be at least 30 seconds to provide a complete, self-contained viewing arc.",
 		});
 	if (input.short && metrics.duration > 180)
 		issues.push({
