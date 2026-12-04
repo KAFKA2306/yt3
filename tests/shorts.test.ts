@@ -165,6 +165,15 @@ describe("daily Shorts metadata and hook", () => {
 		expect(lines.join("")).not.toMatch(/(?:\.\.\.|…|⋯)$/u);
 	});
 
+	test("uses the verified complete hook as the banner fallback for a long title", () => {
+		const hook = "勝者は調整後に減る";
+		const banner = shortBannerTopic(
+			"借入をそろえると勝者は何割減る？2008〜2012年組は68.0%から39.8%へ",
+			hook,
+		);
+		expect(banner).toBe(hook);
+	});
+
 	test("wraps edge-length hook text into 14-character lines inside the safe zone", () => {
 		const layout = layoutShortHook("あ".repeat(32));
 		expect(layout.lines.map((line) => Array.from(line).length)).toEqual([
