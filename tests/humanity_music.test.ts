@@ -7,6 +7,7 @@ import {
 	loadMusicConfig,
 	type MusicAuditInput,
 	musicAudit,
+	plantJizuraClueInOpeningLyrics,
 	publishedSeconds,
 } from "../src/domain/humanity_music.js";
 
@@ -121,6 +122,69 @@ describe("humanity narrative label config", () => {
 });
 
 describe("song-specific JIZURA arc", () => {
+	test("plants a late lyric-anchored clue immediately after the opening hook", () => {
+		const plan = HumanityJizuraPlanSchema.parse({
+			theme_id: "ballad",
+			style_id: "paper",
+			mood_id: "emotional",
+			unify: true,
+			typeset: false,
+			palette: { accent: "#D9A878", ghost_a: "#66758B", ghost_b: "#8E9A9C" },
+			visual_arc: {
+				opening_hook: "返しそびれた言葉が",
+				motif: "水面に映る灯りと白紙",
+				motif_layout_id: "xcPaperCup",
+				clue_lyric: "コップの水に映る灯り",
+				climax_lyric: "今度は抱いて眠ろう",
+				transformation: "水面の輪が広がり、白紙に光が届く。",
+			},
+			climax_palette: { bg: "#202B3A", accent: "#F0C99C" },
+			rationale: "水面の光が休息へ変わる。",
+		});
+		const lyrics = [
+			"返しそびれた言葉が",
+			"喉の奥でほどけない",
+			"窓の外はもう静かで",
+			"時計だけが息をする",
+			"",
+			"コップの水に映る灯り",
+			"揺れても消えはしない",
+		].join("\n");
+		const result = plantJizuraClueInOpeningLyrics(plan, lyrics);
+		expect(result.inserted).toBe(true);
+		expect(result.lyrics.split(/\r?\n/u).filter(Boolean).slice(0, 2)).toEqual([
+			"返しそびれた言葉が",
+			"コップの水に映る灯り",
+		]);
+		expect(result.lyrics.match(/コップの水に映る灯り/gu)).toHaveLength(2);
+	});
+
+	test("keeps an already planted clue unchanged", () => {
+		const plan = HumanityJizuraPlanSchema.parse({
+			theme_id: "ballad",
+			style_id: "paper",
+			mood_id: "emotional",
+			unify: true,
+			typeset: false,
+			palette: { accent: "#D9A878", ghost_a: "#66758B", ghost_b: "#8E9A9C" },
+			visual_arc: {
+				opening_hook: "返しそびれた言葉が",
+				motif: "水面に映る灯りと白紙",
+				motif_layout_id: "xcPaperCup",
+				clue_lyric: "コップの水に映る灯り",
+				climax_lyric: "今度は抱いて眠ろう",
+				transformation: "水面の輪が広がり、白紙に光が届く。",
+			},
+			climax_palette: { bg: "#202B3A", accent: "#F0C99C" },
+			rationale: "水面の光が休息へ変わる。",
+		});
+		const lyrics = "返しそびれた言葉が\nコップの水に映る灯り\n続きの歌詞";
+		expect(plantJizuraClueInOpeningLyrics(plan, lyrics)).toEqual({
+			lyrics,
+			inserted: false,
+		});
+	});
+
 	test("requires lyric-anchored clue and climax plus a transformation palette", () => {
 		const plan = {
 			theme_id: "pop",

@@ -2,6 +2,7 @@ import { createHash } from "node:crypto";
 import os from "node:os";
 import path from "node:path";
 import fs from "fs-extra";
+import { z } from "zod";
 import { syncRunIsolated } from "../domain/audio_syndication.js";
 import {
 	TitleFitSchema,
@@ -25,12 +26,14 @@ import {
 	loadYawaCast,
 	loadYawaConfig,
 	preparationAction,
+	replaceYawaOpeningPerformances,
 	type ScriptDraft,
 	ScriptDraftSchema,
 	sanitizeSpokenText,
 	shouldGenerateYawaImages,
 	type VoiceDesign,
 	validateDraft,
+	validateYawaOpeningHook,
 	validateYawaTitleIntegrity,
 	type YawaCast,
 	type YawaCharacter,
@@ -42,7 +45,10 @@ import {
 } from "../domain/yawa_mix_duration.js";
 import { installPrepareLockSignalCleanup } from "../domain/yawa_prepare_lock.js";
 import { ROOT } from "../io/core.js";
-import { invokeCreativeStructured } from "../io/creative.js";
+import {
+	type CreativeReceipt,
+	invokeCreativeStructured,
+} from "../io/creative.js";
 
 const config = loadYawaConfig(ROOT);
 const cast: YawaCast = loadYawaCast(ROOT);
@@ -362,7 +368,7 @@ function scriptPrompt(
 		"直近の公開・制作履歴（同じキャストや「終電後・深夜に弱音をこぼす」展開の連続を避けること）:",
 		JSON.stringify(recent),
 		"固定キャスト（haruka / shizuku / nao）から主役を1名選び（必要なら2名掛け合いも可）、全年齢・YouTube広告適合（緑アイコン）で何度も聴きたくなる日本語シチュエーションボイスを創作してください。舞台は「夜だけ開く少し不思議な古本喫茶『夜話』がある同じ街」。3人は同じ街で暮らしており、日常の延長に少しだけ幻想的な要素（不思議な古本・街の小さな噂・時を忘れる夜の空気）が混じる、温かく落ち着いた物語にします。登場人物は成人。目標尺は8〜15分程度を目安に、情景・掛け合い・心の動きをしっかり描きます。",
-		"冒頭は t=0 に直接台詞で始め、最初の一文でその場の出来事や小さな謎を見せます。挨拶・自己紹介・ゆっくりした前置きは入れず、出来事にすぐ反応する短い台詞を続けます。最初の30秒に少なくとも3つの短い視覚cueが置ける台詞密度にします。謎は台詞と状況で具体化し、誇張した引きにしません。",
+		"冒頭は t=0 に直接台詞で始め、最初の一文でその場の具体的な出来事や小さな謎を見せます。最初の二つのperformance以内に、何が起きているか分かる物・場所・音と、疑問や予想外の変化を一緒に置きます（例:「閉店したのに、奥の本棚からページをめくる音がする」「この鍵、閉めたはずなのにまた開いてる」）。挨拶・自己紹介・天気や気分だけの導入は入れず、出来事にすぐ反応する短い台詞を続けます。最初の30秒に少なくとも3つの短い視覚cueが置ける台詞密度にします。謎は台詞と状況で具体化し、誇張した引きにしません。",
 		"最初の30秒で、聞き手がこの場所と声のそばに留まりたくなる感覚的な手掛かりを一つ置きます。湯気、紙の音、窓の明かりなど今回固有のものを静かに見せ、物語の終わりまでにその手掛かりが関係や気持ちの変化につながるようにします。説明のための台詞、前置き、足場のない謎、無理な引きや定型の癒やし言葉は足しません。会話の自然さ、声色、間を優先し、映像は静けさから転換時に少し温まり、その後は穏やかに留まります。",
 		seriesPromptBlock,
 		"選んだキャストのidをvoices[].idおよびvoices[].character_idに指定し、voices[].captionにはキャスト正本のvoice_captionを土台にしつつ今回の雰囲気に整えてください。reference_textはキャスト正本のreference_textをそのまま使います。場面ごとの感情の変化はperformances[].actingで自然に付けます。",
@@ -395,6 +401,48 @@ function scriptPrompt(
 		"YouTube技術上限: title 100文字、description 5000 UTF-8 bytes、tags合計500文字。title/descriptionに < > は使えません。",
 		'JSONのみ。title、voices[{id,character_id?,caption,reference_text?}]、production{tts_backend,image_tool?,video?,thumbnail_size?,mix?}を含めます。thumbnail_promptは画像ツール利用時に必須です。performances/chaptersは任意で単独・併用可。各performanceにはtextとvoice_idが必須です。voice_idは必ずvoices内のidをそのまま指定します。kind("dialogue"|"narration")/acting/pause_after_seconds/duration_scaleとdescription/tagsは任意です。',
 	].join("\n");
+}
+
+const OpeningRepairSchema = z.object({
+	performances: z
+		.array(
+			z.object({
+				text: z.string().min(1),
+				acting: z.string().optional(),
+			}),
+		)
+		.length(2),
+});
+
+function repairOpeningIfNeeded(draft: ScriptDraft): {
+	draft: ScriptDraft;
+	receipt?: CreativeReceipt;
+} {
+	const failures = validateYawaOpeningHook(draft);
+	if (!failures.length) return { draft };
+	const current = flattenPerformances(draft).slice(0, 2);
+	const repaired = invokeCreativeStructured({
+		name: "yawa_opening_repair",
+		kind: "draft",
+		schema: OpeningRepairSchema,
+		prompt: [
+			"夜話アーカイブの台本冒頭だけを直します。次の二つのperformanceのtextとactingだけを返してください。",
+			"最初の台詞から具体的な物・場所・音と出来事または小さな謎が分かる形にします。二つ目の台詞までに疑問か予想外の変化を明瞭にし、挨拶・自己紹介・雰囲気の説明から始めません。短く自然に話し、誇張した引きやクリックベイトにしません。",
+			"既存の物語・キャスト・全年齢方針に沿い、後続の台詞が自然につながる入口にします。既存の二つの台詞がQAで指摘された理由を踏まえて書き直します。",
+			`タイトル: ${draft.title}`,
+			`出演voice_id: ${current.map((performance) => performance.voice_id).join(", ")}`,
+			`現在のQA指摘: ${failures.join("; ")}`,
+			`現在の冒頭:\n${current.map((performance, index) => `${index + 1}. ${performance.text}`).join("\n")}`,
+		].join("\n\n"),
+	});
+	const updated = replaceYawaOpeningPerformances(
+		draft,
+		repaired.value.performances,
+	);
+	const remaining = validateYawaOpeningHook(updated);
+	if (remaining.length)
+		throw new StepFailure("script-validation", remaining.join("; "));
+	return { draft: updated, receipt: repaired.receipt };
 }
 
 const tokenGuard = `
@@ -533,6 +581,7 @@ function generateScript(
 	const file = path.join(dir, "script.json");
 	const existed = fs.existsSync(file);
 	let draft: ScriptDraft;
+	let openingRepairReceipt: CreativeReceipt | undefined;
 	if (existed) {
 		draft = ScriptDraftSchema.parse(fs.readJsonSync(file));
 	} else {
@@ -549,8 +598,16 @@ function generateScript(
 			});
 			draft = authored.value;
 			draft.title = seriesEp.title;
+			const openingRepair = repairOpeningIfNeeded(draft);
+			draft = openingRepair.draft;
+			openingRepairReceipt = openingRepair.receipt;
 			writeJsonAtomic(path.join(dir, "creative_authoring.json"), {
-				model_routes: { draft: authored.receipt },
+				model_routes: {
+					draft: authored.receipt,
+					...(openingRepairReceipt
+						? { opening_repair: openingRepairReceipt }
+						: {}),
+				},
 				series_locked_title: seriesEp.title,
 				series_locked_cast: seriesEp.cast,
 				authoring_usage: authored.receipt.usage,
@@ -599,6 +656,9 @@ function generateScript(
 				),
 			});
 			draft = authored.value;
+			const openingRepair = repairOpeningIfNeeded(draft);
+			draft = openingRepair.draft;
+			openingRepairReceipt = openingRepair.receipt;
 			const activeVoiceCastIds = draft.voices.map(
 				(v) => v.character_id || v.id,
 			);
@@ -647,6 +707,9 @@ function generateScript(
 					title_review: titleReview.receipt,
 					draft: authored.receipt,
 					title_fit: titleFit.receipt,
+					...(openingRepairReceipt
+						? { opening_repair: openingRepairReceipt }
+						: {}),
 				},
 				title_proposal: titleProposal.value,
 				title_proposal_usage: titleProposal.receipt.usage,

@@ -24,6 +24,7 @@ import {
 	musicAudit,
 	parseHumanityUseCases,
 	parseLedger,
+	plantJizuraClueInOpeningLyrics,
 	playlistText,
 	rankedSongs,
 	scoresOf,
@@ -319,7 +320,7 @@ async function generate(brief?: string): Promise<GenerationRow> {
 			`選んだタイトル: ${titleProposal.value.title}`,
 			`タイトルだけの批評: ${JSON.stringify(titleReview.value)}`,
 			"このタイトルの約束に沿う曲を作り、titleには選んだタイトルをそのまま入れてください。",
-			"jizura.visual_arc.opening_hook、clue_lyric、climax_lyricは、lyricsに実在する歌詞を文字どおり引用します。歌詞にない映像説明や場面説明を混ぜず、短い歌詞だけを設定してください。opening_hookに適切な一行が選べない場合は歌詞の最初の歌唱行を使います。",
+			"jizura.visual_arc.opening_hook、clue_lyric、climax_lyricは、lyricsに実在する歌詞を文字どおり引用します。歌詞にない映像説明や場面説明を混ぜず、短い歌詞だけを設定してください。opening_hookは最初に歌う行、clue_lyricはopening_hookの直後に歌う具体的な歌詞行にしてください。手掛かりは曲固有の物・音・像を短く示し、後半でも自然に再登場させて意味を深めます。冒頭に長い前奏を置く場合も、実音源で両方が30秒以内に歌われるよう、歌詞行を短く保ちます。",
 			"visual_directionには冒頭のフック、30秒以内の具体的な手掛かり、曲固有の視覚モチーフ、ブリッジまたは最後のサビでの変化・回収を記します。実音源に合わせ、クライマックスで同じモチーフを変化させて感情を一段動かし、その後は変化後の状態を保ちます。曲ごとに形式と見せ方を選び、全曲共通の物語テンプレートは使いません。現行の日次経路のJIZURAレンダーに合わせる場合は、jizuraとしてtheme_id、style_id、mood_id、palette、motif_layout_id、visual_arc、climax_palette、rationaleを含む形式もあわせて作成します。",
 			`企画の手掛かり: ${JSON.stringify(context)}`,
 		].join("\n\n"),
@@ -350,6 +351,10 @@ async function generate(brief?: string): Promise<GenerationRow> {
 	const alignedJizura = draft.jizura
 		? alignJizuraMarkersToLyrics(draft.jizura, draft.lyrics)
 		: undefined;
+	const openingClueRepair = alignedJizura
+		? plantJizuraClueInOpeningLyrics(alignedJizura.plan, draft.lyrics)
+		: { lyrics: draft.lyrics, inserted: false as const };
+	draft.lyrics = openingClueRepair.lyrics;
 	const jizuraPlan = alignedJizura
 		? HumanityJizuraPlanRecordSchema.parse({
 				...alignedJizura.plan,
@@ -387,6 +392,14 @@ async function generate(brief?: string): Promise<GenerationRow> {
 						usage: authored.receipt.usage,
 						...(alignedJizura && alignedJizura.adjustments.length > 0
 							? { marker_alignment: alignedJizura.adjustments }
+							: {}),
+						...(openingClueRepair.inserted
+							? {
+									opening_clue_repair: {
+										inserted_line: openingClueRepair.line,
+										position: "after opening hook",
+									},
+								}
 							: {}),
 					},
 				}
