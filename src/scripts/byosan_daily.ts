@@ -18,6 +18,7 @@ import {
 	failureSignalLines,
 	termsMatch,
 } from "../domain/byosan/codex_llm.js";
+import { byosanDeepDiveStructurePrompt } from "../domain/byosan/deep_dive_prompt.js";
 import {
 	type Explanation,
 	ExplanationSchema,
@@ -577,7 +578,7 @@ export function generateFeatureSpec(
 	const articles = renderFeatureDraftInput(selectedInput);
 	const lane = input.subject ? "deep_dive_feature" : "daily_selected_news";
 	const titleRules =
-		"視聴者が知りたい問いと意外な答えを短く結ぶ。対比か変化を一つ選び、具体的な数字・固有名詞を使う。数字と名称は選定記事本文で明記されたものだけを使います。採用した物語設計のangle・hook・answerを企画の芯として保ち、別の数字や逆説へすり替えません。挨拶、ニュース名の羅列、注釈、言い訳、予防線、免責、説明的な副題を入れず、実際の本文の魅力を約束する。売買推奨や爆益・暴落確定の煽りは書かない。";
+		"視聴者が知りたい問いと意外な答えを短く結ぶ。対比か変化を一つ選び、具体的な数字・固有名詞を使う。数字と名称は選定記事本文で明記されたものだけを使います。採用した物語設計のangle・hook・answerを企画の芯として保ち、別の数字や逆説へすり替えません。見出し・冒頭・概要欄だけでも主張と得られる価値を伝え、続きや答えを隠す予告、リプ・固定コメントへの誘導、反応を求める engagement bait を使いません。挨拶、ニュース名の羅列、注釈、言い訳、予防線、免責、説明的な副題を入れず、実際の本文の魅力を約束する。売買推奨や根拠のない爆益・暴落確定の煽りは書かない。";
 	const titleProposal = invokeCreativeStructured({
 		name: "byosan_title_proposal",
 		kind: "title",
@@ -630,6 +631,7 @@ export function generateFeatureSpec(
 			"語りは秒算マネーの単独ナレーター、青山龍星の声で統一します。鋭く権威があり、落ち着いた緊張感で核心を明晰に話します。ニュース読みの硬さ、相槌、口癖、空疎な橋渡し、説明の繰り返しを削ります。",
 			"公開する文言（segments[].text/headline/subheadline、descriptionLead/descriptionBullets、stats.label/detail）から、出典名、記事・資料・レポートへの言及、制作メモ、注釈、免責、言い訳を除きます。出典名はsourcesにだけ記録します。stats.detailも観測した事実を直接示し、「記事が『今週』とする週」のような出典の書きぶりを説明しません。本文は記事本文と入力済み根拠から作り、数値、対象、期間、定義、実績・推計・見通しを入力記事に合わせます。記事が支えない因果、数字、家庭への換算は加えません。explanation.figuresは数値で確認できる事実だけを記録し、valueの数字は引用文に必ず含めます。数値を含まない史実はclaimsとsegmentsで説明します。",
 			"記事本文の「today」「今週」「先月」など相対日付は、VERIFIED_SOURCE_FACTSに同じ観測の明示的な暦日がある場合だけ暦日に直します。published日時を観測日として流用したり、記事掲載日から観測日を推測したりしません。根拠に観測日の暦日がなければ、その相対日付に依存する期間・変化の主張とstats.detailを公開文から省きます。",
+			byosanDeepDiveStructurePrompt(input.subject),
 			articles,
 		].join("\n\n"),
 	});

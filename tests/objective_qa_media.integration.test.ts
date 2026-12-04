@@ -152,15 +152,15 @@ function createShortFixture(output: string, inset: boolean): void {
 			"-f",
 			"lavfi",
 			"-i",
-			"color=c=black:s=1080x1920:r=2:d=10",
+			"color=c=black:s=1080x1920:r=2:d=30",
 			"-f",
 			"lavfi",
 			"-i",
-			"color=c=0x0A1830:s=760x428:r=2:d=10",
+			"testsrc2=s=760x428:r=2:d=30",
 			"-f",
 			"lavfi",
 			"-i",
-			"sine=frequency=440:sample_rate=48000:duration=10",
+			"sine=frequency=440:sample_rate=48000:duration=30",
 			"-filter_complex",
 			"[0:v][1:v]overlay=(W-w)/2:(H-h)/2[v]",
 			"-map",
@@ -173,11 +173,11 @@ function createShortFixture(output: string, inset: boolean): void {
 			"-f",
 			"lavfi",
 			"-i",
-			"color=c=0x0A1830:s=1080x1920:r=2:d=10",
+			"testsrc2=s=1080x1920:r=2:d=30",
 			"-f",
 			"lavfi",
 			"-i",
-			"sine=frequency=440:sample_rate=48000:duration=10",
+			"sine=frequency=440:sample_rate=48000:duration=30",
 			"-map",
 			"0:v:0",
 			"-map",
@@ -258,7 +258,7 @@ describe("objective media gate integration", () => {
 		});
 		expect(metrics.truePeakDbtp).toBeLessThanOrEqual(-1.0);
 	});
-	test("measures full-frame Shorts fill and rejects an inset inside a 1080x1920 canvas", () => {
+	test("measures full-frame 30-second Shorts fill and rejects an inset inside a 1080x1920 canvas", () => {
 		const shortInput = {
 			domain: "humanity_observatory" as const,
 			metadata: { title: "夜の短編", description: "本編の縦型短編" },

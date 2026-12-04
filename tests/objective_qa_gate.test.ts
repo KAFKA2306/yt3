@@ -91,6 +91,33 @@ describe("objective pre-publish QA gate", () => {
 		}
 	});
 
+	test("blocks explicit withheld-payoff and engagement-bait copy for each domain", () => {
+		for (const domain of [
+			"byosan_money",
+			"yawa_archive",
+			"humanity_observatory",
+		] as const) {
+			const metadataIssues = evaluateObjectiveQaMetrics(
+				{
+					...baseInput,
+					domain,
+					metadata: { title: "続きはリプ欄", description: "答えは本編で。" },
+				},
+				baseMetrics,
+			);
+			expect(metadataIssues.map((issue) => issue.code)).toContain(
+				"metadata_withheld_value",
+			);
+			const scriptIssues = evaluateObjectiveQaMetrics(
+				{ ...baseInput, domain, contentText: "詳細は固定リプに掲載。" },
+				baseMetrics,
+			);
+			expect(scriptIssues.map((issue) => issue.code)).toContain(
+				"content_withheld_value",
+			);
+		}
+	});
+
 	test("blocks silent intros, long dead gaps, inaudible loudness, and near-clipping peaks", () => {
 		const issues = evaluateObjectiveQaMetrics(baseInput, {
 			...baseMetrics,
@@ -130,6 +157,16 @@ describe("objective pre-publish QA gate", () => {
 			{ ...baseMetrics, width: 1080, height: 1920, duration: 60 },
 		);
 		expect(issues.some((issue) => issue.code === "short_safe_zone")).toBe(true);
+	});
+
+	test("requires at least 30 seconds for a complete standalone Short", () => {
+		const issues = evaluateObjectiveQaMetrics(
+			{ ...baseInput, short: true },
+			{ ...baseMetrics, width: 1080, height: 1920, duration: 29.9 },
+		);
+		expect(issues.map((issue) => issue.code)).toContain(
+			"short_duration_below_completion_threshold",
+		);
 	});
 
 	test("blocks an inset letterbox even if its dimensions are 1080x1920", () => {

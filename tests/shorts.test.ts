@@ -31,6 +31,19 @@ describe("daily Shorts metadata and hook", () => {
 		expect(metadata.tags).not.toContain("humanity_observatory");
 	});
 
+	test("rejects teaser titles and hooks before Short metadata is created", () => {
+		expect(() =>
+			buildShortMetadata({
+				title: "詳細は固定リプ",
+				hook: "答えは最後まで見てね",
+				fullVideoId: "episode-id",
+			}),
+		).toThrow("EDITORIAL_VALUE_WITHHELD");
+		expect(() => layoutShortHook("続きはリプ欄で")).toThrow(
+			"EDITORIAL_VALUE_WITHHELD",
+		);
+	});
+
 	test("uses a complete feature opening phrase without an ellipsis cut", () => {
 		const dir = fs.mkdtempSync(path.join(os.tmpdir(), "yt3-short-hook-"));
 		try {

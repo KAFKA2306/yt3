@@ -4,6 +4,7 @@ import { createReadStream } from "node:fs";
 import path from "node:path";
 import fs from "fs-extra";
 import { ROOT } from "../io/core.js";
+import { assertEditorialValueText } from "./editorial_value.js";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -104,6 +105,8 @@ export function buildShortMetadata(input: {
 	fullVideoId: string;
 	tags?: string[];
 }) {
+	assertEditorialValueText(input.title, "Short title");
+	assertEditorialValueText(input.hook, "Short opening hook");
 	const fullUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(input.fullVideoId)}`;
 	const suffix = " #Shorts";
 	const title = `${input.title.slice(0, Math.max(0, 100 - suffix.length))}${suffix}`;
@@ -148,6 +151,7 @@ export type ShortHookLayout = {
  * the Shorts mobile-safe region (left/right edges, top chrome, and bottom UI).
  */
 export function layoutShortHook(value: string): ShortHookLayout {
+	assertEditorialValueText(value, "Short opening hook");
 	if (
 		Array.from(value.normalize("NFC")).some((character) => {
 			const codePoint = character.codePointAt(0) ?? 0;
