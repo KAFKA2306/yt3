@@ -149,7 +149,7 @@ export function evaluateObjectiveQaMetrics(
 	if (
 		input.domain === "byosan_money" &&
 		(!/\d/.test(input.metadata.title) ||
-			!/(?:なぜ|なのに|一方|反発|逆張り|でも|それでも)/.test(
+			!/(?:[?？]|なぜ|なのに|一方|反発|逆張り|でも|それでも)/.test(
 				input.metadata.title,
 			))
 	)

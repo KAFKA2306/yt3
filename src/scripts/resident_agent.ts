@@ -67,6 +67,22 @@ function getGitHead(): string {
 
 const IN_PROGRESS_GRACE_MS = 45 * 60 * 1000;
 
+export function describeAutoRecoveryFailure(
+	status: number | null,
+	stdout = "",
+	stderr = "",
+): string {
+	const detail = `${stdout}\n${stderr}`
+		.replace(/\bBearer\s+[A-Za-z0-9._~-]+/gi, "Bearer [redacted]")
+		.replace(
+			/\b(access_token|refresh_token|client_secret|api[_-]?key|token)(\s*[=:]\s*)[^\s,;"']+/gi,
+			"$1$2[redacted]",
+		)
+		.trim()
+		.slice(-800);
+	return `Auto-recovery byosan:publish-daily failed (exit ${status ?? "unknown"})${detail ? `: ${detail}` : ""}`;
+}
+
 export function isRunInProgress(runDir: string, nowMs = Date.now()): boolean {
 	if (fs.existsSync(path.join(runDir, ".prepare.lock"))) return true;
 	const hasAudit = fs.existsSync(path.join(runDir, "audit", "result.json"));
@@ -419,7 +435,11 @@ function runTick(options?: {
 					if (proc.status !== 0) {
 						return {
 							status: "failed",
-							error: `Auto-recovery byosan:publish-daily failed (exit ${proc.status})`,
+							error: describeAutoRecoveryFailure(
+								proc.status,
+								proc.stdout,
+								proc.stderr,
+							),
 						};
 					}
 					return {

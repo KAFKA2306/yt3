@@ -47,6 +47,31 @@ describe("daily Shorts metadata and hook", () => {
 		}
 	});
 
+	test("uses a self-contained headline when the feature angle exceeds the hook limit", () => {
+		const dir = fs.mkdtempSync(
+			path.join(os.tmpdir(), "yt3-short-headline-hook-"),
+		);
+		try {
+			fs.ensureDirSync(path.join(dir, "source"));
+			fs.writeJsonSync(path.join(dir, "source/feature_spec.json"), {
+				angle:
+					"市場全体が急成長するなか、AI向け需要を売上に変える速さの差で、DRAM首位のSamsungはシェアを落としました。",
+				segments: [
+					{
+						headline: "売上増でも、首位の取り分は縮む",
+						text: "DRAM市場は24.5%増。NANDも25.2%増。両方の首位、SamsungはそれでもDRAMのシェアを落としました。",
+					},
+				],
+			});
+			const hook = shortCaptionHook(dir, "title fallback");
+			expect(hook).toBe("売上増でも、首位の取り分は縮む");
+			expect(Array.from(hook).length).toBeLessThanOrEqual(42);
+			expect(hook).not.toMatch(/(?:\.\.\.|…|⋯)$/u);
+		} finally {
+			fs.removeSync(dir);
+		}
+	});
+
 	test("keeps whole caption phrases intact through the Shorts timeline", () => {
 		const source = "S&P500 は 11.6% の調整が続き、VIX が 35 を超えた。";
 		const phrases = splitJapaneseCaption(source);

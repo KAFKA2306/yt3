@@ -61,17 +61,31 @@ export function shortCaptionHook(runDir: string, title: string): string {
 				.split(/\r?\n/)
 				.find((line) => line.trim())
 		: undefined;
-	const source =
-		text(feature.opening_hook) ??
-		text(feature.angle) ??
-		text(firstSegment.text) ??
-		text(firstSegment.headline) ??
-		text(script.hook) ??
-		text(firstPerformance.text) ??
-		lyrics?.trim() ??
-		title;
-	const compact = source.replace(/\s+/g, " ").trim();
-	return completeShortPhrase(compact, 42);
+	const source = [
+		text(feature.opening_hook),
+		text(firstSegment.headline),
+		text(feature.angle),
+		text(firstSegment.text),
+		text(script.hook),
+		text(firstPerformance.text),
+		lyrics?.trim() ?? null,
+		title,
+	].filter((candidate): candidate is string => candidate !== null);
+	for (const candidate of source) {
+		const compact = candidate.replace(/\s+/g, " ").trim();
+		try {
+			return completeShortPhrase(compact, 42);
+		} catch (error) {
+			if (
+				error instanceof Error &&
+				error.message === "SHORT_CAPTION_NO_COMPLETE_PHRASE_WITHIN_LIMIT"
+			) {
+				continue;
+			}
+			throw error;
+		}
+	}
+	throw new Error("SHORT_CAPTION_NO_COMPLETE_PHRASE_WITHIN_LIMIT");
 }
 
 function completeShortPhrase(value: string, maxChars: number): string {

@@ -230,4 +230,35 @@ describe("objective pre-publish QA gate", () => {
 			true,
 		);
 	});
+
+	test("accepts a concrete numeric hook phrased as a Japanese question", () => {
+		const issues = evaluateObjectiveQaMetrics(
+			{
+				...baseInput,
+				domain: "byosan_money",
+				metadata: {
+					title:
+						"借入をそろえると勝者は何割減る？2008〜2012年組は68.0%から39.8%へ",
+				},
+			},
+			baseMetrics,
+		);
+		expect(issues.some((issue) => issue.code === "byosan_hook_numbers")).toBe(
+			false,
+		);
+	});
+
+	test("still requires a question or counter-signal alongside concrete numbers", () => {
+		const issues = evaluateObjectiveQaMetrics(
+			{
+				...baseInput,
+				domain: "byosan_money",
+				metadata: { title: "2008〜2012年組は68.0%から39.8%へ" },
+			},
+			baseMetrics,
+		);
+		expect(issues.some((issue) => issue.code === "byosan_hook_numbers")).toBe(
+			true,
+		);
+	});
 });

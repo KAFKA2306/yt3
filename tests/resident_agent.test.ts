@@ -17,7 +17,10 @@ import {
 	decideTokenMinimalActions,
 	detectAnomaliesAndBias,
 } from "../src/domain/resident/supervisor.js";
-import { isRunInProgress } from "../src/scripts/resident_agent.js";
+import {
+	describeAutoRecoveryFailure,
+	isRunInProgress,
+} from "../src/scripts/resident_agent.js";
 
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "yt3-resident-test-"));
 
@@ -31,6 +34,16 @@ function makePaths(name: string) {
 }
 
 describe("Kafstyler resident agent ledgers, resumability, and idempotency", () => {
+	it("retains the bounded child-task diagnostic when scheduled recovery fails", () => {
+		const message = describeAutoRecoveryFailure(
+			201,
+			"Objective pre-publish QA blocked upload: byosan_hook_numbers",
+			"",
+		);
+		expect(message).toContain("exit 201");
+		expect(message).toContain("byosan_hook_numbers");
+	});
+
 	it("1. zero-question autonomous case opens both ledgers, registers 0 questions, and reaches verified", () => {
 		const paths = makePaths("zero-question");
 		const result = executeWorkCycle({
