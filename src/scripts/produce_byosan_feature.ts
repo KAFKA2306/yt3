@@ -21,6 +21,7 @@ import {
 	matchFontFamily,
 	requiredFontFamilies,
 } from "../domain/byosan/fonts.js";
+import { resolveByosanJizuraOpeningStats } from "../domain/byosan/jizura_opening.js";
 import {
 	layoutCueSpans,
 	planSpeechParts,
@@ -1102,7 +1103,7 @@ async function main(): Promise<void> {
 		const openingSegment = spec.segments[0];
 		if (!openingSegment)
 			throw new Error("BYOSAN_JIZURA_OPENING_SEGMENT_MISSING");
-		const openingStats = openingSegment.stats;
+		const openingStats = resolveByosanJizuraOpeningStats(openingSegment.stats);
 		const compact = (value: string) => Array.from(value).slice(0, 14).join("");
 		const vix =
 			openingStats.find((item) => /vix/i.test(item.label)) ?? openingStats[0];
