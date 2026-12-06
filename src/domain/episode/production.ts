@@ -44,6 +44,7 @@ export interface EpisodeTtsRequest {
 
 export interface EpisodeTtsEngine {
 	synthesize(request: EpisodeTtsRequest): Promise<Buffer>;
+	withEngine?<T>(operation: () => Promise<T>): Promise<T>;
 }
 
 export interface EpisodeAsrRequest {
@@ -293,6 +294,9 @@ class VoicevoxEpisodeTtsEngine implements EpisodeTtsEngine {
 		});
 		return result.audio;
 	}
+	withEngine<T>(operation: () => Promise<T>): Promise<T> {
+		return this.orchestrator.withEngine(operation);
+	}
 }
 
 export class FasterWhisperEpisodeAsrEngine implements EpisodeAsrEngine {
@@ -393,80 +397,87 @@ async function synthesizeAndVerify(
 	const ttsRecords: Array<Record<string, unknown>> = [];
 	const asrRecords: DialogueAsrRecord[] = [];
 	const audioPaths: string[] = [];
-	for (const dialogue of dialogueList(episode)) {
-		const speakerId = speakers[dialogue.speaker];
-		if (speakerId === undefined)
-			throw new Error(
-				`canonical TTS speaker is not configured: ${dialogue.speaker}`,
-			);
-		const audioPath = path.resolve(episodeDir, dialogue.audio.path);
-		await fs.ensureDir(path.dirname(audioPath));
-		let transcript = "";
-		let similarity = 0;
-		let passed = false;
-		let finalAttempt = 0;
-		for (let attempt = 0; attempt <= options.repairLimit; attempt++) {
-			finalAttempt = attempt;
-			const voice = repairVoice(attempt);
-			const generationStartedAt = performance.now();
-			const audio = await dependencies.tts.synthesize({
-				dialogueId: dialogue.id,
-				text: dialogue.text,
-				speaker: dialogue.speaker,
-				speakerId,
-				language: options.locale,
-				attempt,
-				voice,
-			});
-			const generationSeconds = elapsedGenerationSeconds(
-				generationStartedAt,
-				performance.now(),
-			);
-			await fs.writeFile(audioPath, audio);
-			ttsRecords.push({
+	const synthesizeAll = async (): Promise<void> => {
+		for (const dialogue of dialogueList(episode)) {
+			const speakerId = speakers[dialogue.speaker];
+			if (speakerId === undefined)
+				throw new Error(
+					`canonical TTS speaker is not configured: ${dialogue.speaker}`,
+				);
+			const audioPath = path.resolve(episodeDir, dialogue.audio.path);
+			await fs.ensureDir(path.dirname(audioPath));
+			let transcript = "";
+			let similarity = 0;
+			let passed = false;
+			let finalAttempt = 0;
+			for (let attempt = 0; attempt <= options.repairLimit; attempt++) {
+				finalAttempt = attempt;
+				const voice = repairVoice(attempt);
+				const generationStartedAt = performance.now();
+				const audio = await dependencies.tts.synthesize({
+					dialogueId: dialogue.id,
+					text: dialogue.text,
+					speaker: dialogue.speaker,
+					speakerId,
+					language: options.locale,
+					attempt,
+					voice,
+				});
+				const generationSeconds = elapsedGenerationSeconds(
+					generationStartedAt,
+					performance.now(),
+				);
+				await fs.writeFile(audioPath, audio);
+				ttsRecords.push({
+					dialogue_id: dialogue.id,
+					speaker: dialogue.speaker,
+					speaker_id: speakerId,
+					language: options.locale,
+					attempt,
+					generation_seconds: generationSeconds,
+					voice: voice ?? {},
+					audio_path: audioPath,
+				});
+				const asrDir = path.join(
+					episodeDir,
+					"asr",
+					options.locale,
+					dialogue.id,
+					`attempt-${attempt}`,
+				);
+				transcript = await dependencies.asr.transcribe({
+					dialogueId: dialogue.id,
+					audioPath,
+					expectedText: dialogue.text,
+					language: options.locale,
+					attempt,
+					evidenceDir: asrDir,
+				});
+				similarity = transcriptSimilarity(dialogue.text, transcript);
+				passed = similarity >= options.threshold;
+				if (passed) break;
+			}
+			asrRecords.push({
 				dialogue_id: dialogue.id,
-				speaker: dialogue.speaker,
-				speaker_id: speakerId,
 				language: options.locale,
-				attempt,
-				generation_seconds: generationSeconds,
-				voice: voice ?? {},
+				expected: dialogue.text,
+				transcript,
+				similarity,
+				attempts: finalAttempt + 1,
+				passed,
 				audio_path: audioPath,
 			});
-			const asrDir = path.join(
-				episodeDir,
-				"asr",
-				options.locale,
-				dialogue.id,
-				`attempt-${attempt}`,
-			);
-			transcript = await dependencies.asr.transcribe({
-				dialogueId: dialogue.id,
-				audioPath,
-				expectedText: dialogue.text,
-				language: options.locale,
-				attempt,
-				evidenceDir: asrDir,
-			});
-			similarity = transcriptSimilarity(dialogue.text, transcript);
-			passed = similarity >= options.threshold;
-			if (passed) break;
+			if (!passed)
+				throw new Error(
+					`ASR reverse verification failed for ${dialogue.id}: similarity=${similarity.toFixed(3)}`,
+				);
+			audioPaths.push(audioPath);
 		}
-		asrRecords.push({
-			dialogue_id: dialogue.id,
-			language: options.locale,
-			expected: dialogue.text,
-			transcript,
-			similarity,
-			attempts: finalAttempt + 1,
-			passed,
-			audio_path: audioPath,
-		});
-		if (!passed)
-			throw new Error(
-				`ASR reverse verification failed for ${dialogue.id}: similarity=${similarity.toFixed(3)}`,
-			);
-		audioPaths.push(audioPath);
+	};
+	if (dependencies.tts.withEngine) {
+		await dependencies.tts.withEngine(synthesizeAll);
+	} else {
+		await synthesizeAll();
 	}
 	const ttsManifestPath = path.join(
 		episodeDir,

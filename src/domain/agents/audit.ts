@@ -24,6 +24,20 @@ import { compareVoiceMaps, getCanonicalVoiceMap } from "../voice_registry.js";
 
 type CommandOutput = "stdout" | "merged" | "silent";
 
+export const REQUIRED_SYSTEMD_SERVICES = ["yt3-resident-agent.timer"] as const;
+
+export function isVoicevoxAvailableOnDemand(checks: {
+	containerAvailable: boolean;
+	imageAvailable: boolean;
+	endpointReachable: boolean;
+}): boolean {
+	return (
+		checks.containerAvailable ||
+		checks.imageAvailable ||
+		checks.endpointReachable
+	);
+}
+
 export const runCommand = (
 	argv: string[],
 	options: {
@@ -1409,38 +1423,62 @@ export class AuditAgent extends BaseAgent {
 			};
 		}
 
-		// 3. Runtime Verification - Voicevox Nemo Service Check
+		// 3. Runtime Verification - Voicevox on-demand prerequisites
 		try {
-			const voicevoxRunning = runCommand([
-				"docker",
-				"ps",
-				"--filter",
-				"name=voicevox-nemo",
-				"--filter",
-				"status=running",
-				"--format",
-				"{{.Names}}",
-			]).trim();
-			const isRunning = voicevoxRunning.includes("voicevox-nemo");
+			let containerAvailable = false;
+			let imageAvailable = false;
+			let endpointReachable = false;
+			try {
+				runCommand(["docker", "inspect", "voicevox-nemo"], {
+					output: "silent",
+				});
+				containerAvailable = true;
+			} catch {}
+			try {
+				runCommand(
+					[
+						"docker",
+						"image",
+						"inspect",
+						"voicevox/voicevox_engine:cpu-ubuntu20.04-latest",
+					],
+					{ output: "silent" },
+				);
+				imageAvailable = true;
+			} catch {}
+			try {
+				runCommand(
+					["curl", "-fsS", "--max-time", "2", "http://localhost:50121/version"],
+					{ output: "silent" },
+				);
+				endpointReachable = true;
+			} catch {}
+			const isAvailable = isVoicevoxAvailableOnDemand({
+				containerAvailable,
+				imageAvailable,
+				endpointReachable,
+			});
 			checks.runtime_voicevox = {
-				name: "Runtime: VoiceVox Service Health",
+				name: "Runtime: VoiceVox On-Demand Availability",
 				description:
-					"Checks if the Dockerized VoiceVox engine is active and reachable on the runtime port.",
-				status: isRunning ? "PASS" : "FAIL",
-				details: isRunning
-					? "VoiceVox Nemo container is running in the background."
-					: "Voicevox Nemo container is stopped or missing.",
-				critical: true,
+					"Checks that VoiceVox can be started on demand or is reachable; it may be stopped outside TTS runs.",
+				status: isAvailable ? "PASS" : "FAIL",
+				details: JSON.stringify({
+					containerAvailable,
+					imageAvailable,
+					endpointReachable,
+				}),
+				critical: false,
 				type: "DETERMINISTIC",
 			};
 		} catch (e) {
 			evidence.runtime_voicevox_error = String(e);
 			checks.runtime_voicevox = {
 				name: "Runtime: VoiceVox Service Health",
-				description: "Checks if the Dockerized VoiceVox engine is active.",
+				description: "Checks whether VoiceVox is available to start on demand.",
 				status: "INFRA_FAIL",
 				details: `Service check failed: ${String(e)}`,
-				critical: true,
+				critical: false,
 				type: "DETERMINISTIC",
 			};
 		}
@@ -2310,10 +2348,10 @@ export class AuditAgent extends BaseAgent {
 					category: "runtime",
 					normative_source: "TTS Engine Service Availability Standard",
 					expected_state:
-						"The VoiceVox Nemo docker container is running in the background.",
-					failure_codes: ["SERVICE_OFFLINE"],
+						"The VoiceVox Nemo container or image is available to start on demand, or its endpoint is reachable.",
+					failure_codes: ["SERVICE_UNAVAILABLE_ON_DEMAND"],
 					verification_method:
-						"Inspect running Docker containers using docker ps for voicevox-nemo.",
+						"Inspect the voicevox-nemo container and configured image, or query /version when the endpoint is already running.",
 				};
 			case "state_transitions":
 				return {
@@ -2516,7 +2554,7 @@ export class AuditAgent extends BaseAgent {
 			provenance: ["PROVENANCE_MISSING"],
 			build_compilation: ["COMPILE_ERROR"],
 			build_lint: ["LINT_ERROR"],
-			runtime_voicevox: ["SERVICE_OFFLINE"],
+			runtime_voicevox: ["SERVICE_UNAVAILABLE_ON_DEMAND"],
 			state_transitions: ["STATE_DESYNCHRONIZATION"],
 			dependency_drift: ["LOCKFILE_INCONSISTENCY"],
 			artifact_decodability: ["VIDEO_CORRUPTION"],
@@ -2600,7 +2638,7 @@ export class AuditAgent extends BaseAgent {
 			runtime_voicevox: [
 				{
 					key: "runtime_voicevox_error",
-					label: "VoiceVox docker container status error",
+					label: "VoiceVox on-demand availability error",
 				},
 			],
 			state_transitions: [
@@ -3086,7 +3124,7 @@ No markdown or raw tags, only valid JSON.`;
 		const checks: Record<string, AuditCheck> = {};
 
 		// 1. systemd_services audit
-		const services = ["yt3-resident-agent.timer", "yt3-aim.service"];
+		const services = REQUIRED_SYSTEMD_SERVICES;
 		const serviceStatus: Record<string, string> = {};
 		let allActive = true;
 

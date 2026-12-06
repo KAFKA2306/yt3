@@ -1,3 +1,8 @@
+import { type ChildProcess, execFileSync, spawn } from "node:child_process";
+import { mkdirSync } from "node:fs";
+import os from "node:os";
+import path from "node:path";
+
 export interface TtsVoiceControls {
 	speedScale?: number;
 	pitchScale?: number;
@@ -38,6 +43,7 @@ export class TtsOrchestrator {
 	private speakers: Record<string, number>;
 	private queryTimeout: number;
 	private synthesisTimeout: number;
+	private engineScopeDepth = 0;
 
 	constructor(config: TtsOrchestrationConfig) {
 		this.ttsUrl = config.ttsUrl;
@@ -47,6 +53,9 @@ export class TtsOrchestrator {
 	}
 
 	async synthesize(request: TtsRequest): Promise<TtsSynthesisResult> {
+		if (this.engineScopeDepth === 0) {
+			return this.withEngine(() => this.synthesize(request));
+		}
 		this.assertSpeakerId(request.speakerId);
 		const queryResponse = await this.getAudioQuery(
 			request.text,
@@ -56,6 +65,63 @@ export class TtsOrchestrator {
 		return {
 			audio: await this.synthesizeAudio(queryResponse, request.speakerId),
 		};
+	}
+
+	async withEngine<T>(operation: () => Promise<T>): Promise<T> {
+		if (!usesManagedVoicevox(this.ttsUrl)) {
+			this.engineScopeDepth++;
+			try {
+				return await operation();
+			} finally {
+				this.engineScopeDepth--;
+			}
+		}
+		const releaseLock = await acquireVoicevoxLock();
+		let startedByThisRun = false;
+		try {
+			if (!(await isVoicevoxReady(this.ttsUrl))) {
+				const containerState = inspectVoicevoxContainer();
+				if (containerState === "missing") {
+					execFileSync(
+						"docker",
+						[
+							"run",
+							"-d",
+							"--name",
+							"voicevox-nemo",
+							"--restart",
+							"no",
+							"-p",
+							"50121:50021",
+							"voicevox/voicevox_engine:cpu-ubuntu20.04-latest",
+						],
+						{ stdio: "ignore" },
+					);
+					startedByThisRun = true;
+				} else if (containerState === "stopped") {
+					execFileSync("docker", ["start", "voicevox-nemo"], {
+						stdio: "ignore",
+					});
+					startedByThisRun = true;
+				}
+				await waitForVoicevox(this.ttsUrl);
+			}
+			this.engineScopeDepth++;
+			try {
+				return await operation();
+			} finally {
+				this.engineScopeDepth--;
+			}
+		} finally {
+			try {
+				if (startedByThisRun)
+					execFileSync("docker", ["stop", "voicevox-nemo"], {
+						stdio: "ignore",
+					});
+			} finally {
+				await releaseLock();
+			}
+		}
 	}
 
 	private applyVoiceControls(
@@ -131,4 +197,96 @@ export class TtsOrchestrator {
 	isSpeakerValid(speakerName: string): boolean {
 		return speakerName in this.speakers;
 	}
+}
+function usesManagedVoicevox(ttsUrl: string): boolean {
+	try {
+		const url = new URL(ttsUrl);
+		return (
+			["localhost", "127.0.0.1", "::1"].includes(url.hostname) &&
+			url.port === "50121"
+		);
+	} catch {
+		return false;
+	}
+}
+
+async function isVoicevoxReady(ttsUrl: string): Promise<boolean> {
+	try {
+		const response = await fetch(`${ttsUrl}/version`, {
+			signal: AbortSignal.timeout(1500),
+		});
+		await response.body?.cancel();
+		return response.ok;
+	} catch {
+		return false;
+	}
+}
+
+function inspectVoicevoxContainer(): "running" | "stopped" | "missing" {
+	try {
+		const running = execFileSync(
+			"docker",
+			["inspect", "--format", "{{.State.Running}}", "voicevox-nemo"],
+			{ encoding: "utf8", stdio: ["ignore", "pipe", "ignore"] },
+		).trim();
+		return running === "true" ? "running" : "stopped";
+	} catch {
+		return "missing";
+	}
+}
+
+async function waitForVoicevox(ttsUrl: string): Promise<void> {
+	const deadline = Date.now() + 60_000;
+	while (Date.now() < deadline) {
+		if (await isVoicevoxReady(ttsUrl)) return;
+		await new Promise((resolve) => setTimeout(resolve, 2_000));
+	}
+	throw new Error(
+		"VOICEVOX failed to become ready at /version within 60 seconds",
+	);
+}
+
+async function acquireVoicevoxLock(): Promise<() => Promise<void>> {
+	if (process.platform !== "linux") return async () => {};
+	const lockPath = path.join(
+		os.homedir(),
+		".cache",
+		"yt3",
+		"voicevox.lifecycle.lock",
+	);
+	mkdirSync(path.dirname(lockPath), { recursive: true, mode: 0o700 });
+	let child: ChildProcess;
+	try {
+		child = spawn(
+			"flock",
+			[
+				"--no-fork",
+				"--exclusive",
+				lockPath,
+				"sh",
+				"-c",
+				"printf 'LOCKED\\n'; exec sleep infinity",
+			],
+			{ stdio: ["ignore", "pipe", "inherit"] },
+		);
+	} catch (error) {
+		throw new Error(`Could not lock VoiceVox lifecycle: ${String(error)}`);
+	}
+	await new Promise<void>((resolve, reject) => {
+		let output = "";
+		child.stdout?.on("data", (data: Buffer) => {
+			output += data.toString();
+			if (output.includes("LOCKED\n")) resolve();
+		});
+		child.once("error", reject);
+		child.once("exit", (code) => {
+			if (!output.includes("LOCKED\n"))
+				reject(new Error(`VoiceVox lifecycle lock exited with code ${code}`));
+		});
+	});
+	return async () => {
+		if (child.exitCode !== null || child.killed) return;
+		child.kill("SIGTERM");
+		await new Promise<void>((resolve) => child.once("exit", () => resolve()));
+	};
 }
