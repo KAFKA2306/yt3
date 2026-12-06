@@ -88,38 +88,6 @@ notify_success() {
   printf '[%s] SUCCESS  %s\n' "$(timestamp)" "${msg}"
 }
 
-# Reliability check: Ensure Voicevox is up before starting
-check_voicevox() {
-  curl -s --max-time 5 http://localhost:50121/version > /dev/null
-}
-
-ensure_voicevox_running() {
-  if ! check_voicevox; then
-    printf '[%s] ERROR Voicevox is not responding. Starting Voicevox...\n' "$(timestamp)"
-    # Try to start it using the task up command (Removing silent mode to log errors)
-    (cd "${repo_dir}" && task up)
-    
-    # Log docker state for debugging
-    printf '[%s] INFO  Current Docker state for Voicevox:\n' "$(timestamp)"
-    docker ps -a --filter name=voicevox-nemo --format "table {{.Names}}\t{{.Status}}\t{{.ID}}" || true
-
-    # Wait for it to become ready (up to 60s)
-    for i in {1..12}; do
-      printf '[%s] INFO  Waiting for Voicevox (attempt %s/12)...\n' "$(timestamp)" "$i"
-      sleep 5
-      if check_voicevox; then
-        printf '[%s] INFO  Voicevox is now ready.\n' "$(timestamp)"
-        return 0
-      fi
-    done
-
-    notify_critical "🚨 **YT3 Automation FATAL**: Voicevox failed to respond after attempted start. Repair is blocked until canonical regression evidence exists."
-
-    return 1
-  fi
-  return 0
-}
-
 # State Management: Ensure once-a-day success
 readonly today=$(date '+%Y-%m-%d')
 readonly automation_state="${log_dir}/automation.json"
@@ -155,9 +123,6 @@ find "${daily_log_dir}" -name "*.log" -mtime +30 -delete || true
 
 readonly start=${SECONDS}
 run_exit=0
-
-# Check Voicevox before proceeding
-ensure_voicevox_running || exit 1
 
 printf '[%s] INFO  starting unified agentic loop (pid=%s)\n' "$(timestamp)" "$$"
 

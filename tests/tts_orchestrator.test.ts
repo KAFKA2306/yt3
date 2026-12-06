@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, describe, expect, test } from "bun:test";
+import { afterAll, beforeEach, describe, expect, test } from "bun:test";
 import {
 	type TtsOrchestrationConfig,
 	TtsOrchestrator,
@@ -47,7 +47,7 @@ const config: TtsOrchestrationConfig = {
 };
 
 describe("TtsOrchestrator VOICEVOX synthesis", () => {
-	beforeAll(() => {
+	beforeEach(() => {
 		received.length = 0;
 	});
 
@@ -61,5 +61,22 @@ describe("TtsOrchestrator VOICEVOX synthesis", () => {
 		await expect(
 			orchestrator.synthesize({ text: "fail", speakerId: 2 }),
 		).rejects.toThrow();
+		expect(received).toHaveLength(1);
+		expect(received[0]?.path).toBe("/audio_query");
+	});
+
+	test("synthesizes audio through the configured nonstandard endpoint", async () => {
+		const orchestrator = new TtsOrchestrator(config);
+
+		const result = await orchestrator.synthesize({
+			text: "hello",
+			speakerId: 2,
+		});
+
+		expect(result.audio).toEqual(Buffer.from(audioBytes));
+		expect(received.map(({ path: requestPath }) => requestPath)).toEqual([
+			"/audio_query",
+			"/synthesis",
+		]);
 	});
 });
