@@ -978,52 +978,54 @@ async function main(): Promise<void> {
 	const timed: TimedSegment[] = [];
 	const ttsStarted = performance.now();
 	let cursor = 0;
-	for (let index = 0; index < speechParts.length; index++) {
-		const part = speechParts[index];
-		if (!part) continue;
-		const { segment } = part;
-		const scene = scenes.get(part.segmentIndex);
-		if (!scene) {
-			throw new Error(`BYOSAN_SCENE_MISSING: segment ${part.segmentIndex}`);
-		}
-		const render = resolveSceneRender(
-			scene,
-			spec,
-			explanation,
-			part.partIndex > 0,
-		);
-		const key = createHash("sha256")
-			.update(JSON.stringify({ index, segment }))
-			.digest("hex");
-		const stem = `${String(index).padStart(3, "0")}-${key}`;
-		const audioPath = path.join(audioDir, `${stem}.wav`);
-		const speakerId = VOICEVOX.speakers[segment.speaker];
-		const voice = F.tts.voice_controls;
-		if (!(await fs.pathExists(audioPath))) {
-			console.log(
-				`[TTS ${index + 1}/${speechParts.length}] ${segment.speaker} ${segment.emotion}`,
+	await tts.withEngine(async () => {
+		for (let index = 0; index < speechParts.length; index++) {
+			const part = speechParts[index];
+			if (!part) continue;
+			const { segment } = part;
+			const scene = scenes.get(part.segmentIndex);
+			if (!scene) {
+				throw new Error(`BYOSAN_SCENE_MISSING: segment ${part.segmentIndex}`);
+			}
+			const render = resolveSceneRender(
+				scene,
+				spec,
+				explanation,
+				part.partIndex > 0,
 			);
-			const result = await tts.synthesize({
-				text: narrationText(segment.text),
-				speakerId,
+			const key = createHash("sha256")
+				.update(JSON.stringify({ index, segment }))
+				.digest("hex");
+			const stem = `${String(index).padStart(3, "0")}-${key}`;
+			const audioPath = path.join(audioDir, `${stem}.wav`);
+			const speakerId = VOICEVOX.speakers[segment.speaker];
+			const voice = F.tts.voice_controls;
+			if (!(await fs.pathExists(audioPath))) {
+				console.log(
+					`[TTS ${index + 1}/${speechParts.length}] ${segment.speaker} ${segment.emotion}`,
+				);
+				const result = await tts.synthesize({
+					text: narrationText(segment.text),
+					speakerId,
+					voice,
+				});
+				await fs.writeFile(audioPath, result.audio);
+			}
+			const duration = audioDuration(audioPath);
+			timed.push({
+				...segment,
+				index,
+				sourceSegmentIndex: part.segmentIndex,
+				partIndex: part.partIndex,
+				duration,
+				start: cursor,
+				audioPath,
+				render,
 				voice,
 			});
-			await fs.writeFile(audioPath, result.audio);
+			cursor += duration;
 		}
-		const duration = audioDuration(audioPath);
-		timed.push({
-			...segment,
-			index,
-			sourceSegmentIndex: part.segmentIndex,
-			partIndex: part.partIndex,
-			duration,
-			start: cursor,
-			audioPath,
-			render,
-			voice,
-		});
-		cursor += duration;
-	}
+	});
 	if (spec.production?.format === "evergreen") {
 		if (
 			spec.segments.length < spec.production.minSegments ||
