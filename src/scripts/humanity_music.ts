@@ -1,3 +1,4 @@
+import { spawnSync } from "node:child_process";
 import path from "node:path";
 import fs from "fs-extra";
 import { google } from "googleapis";
@@ -53,6 +54,13 @@ const DraftSchema = z
 			.optional()
 			.default([]),
 		concept: z.string().min(1),
+		observation: z.string().min(1),
+		message: z.string().min(1),
+		initial_state: z.string().min(1),
+		friction: z.string().min(1),
+		choice: z.string().min(1),
+		emotional_mode: z.string().min(1),
+		ending_type: z.string().min(1),
 		story: z.string().min(1),
 		relationship: z.string().min(1),
 		featured_characters: z.array(z.string().min(1)).min(1),
@@ -70,6 +78,10 @@ type PreviousStory = {
 	concept: string;
 	story: string;
 	relationship: string;
+	message: string | null;
+	choice: string | null;
+	emotional_mode: string | null;
+	ending_type: string | null;
 };
 
 function previousStories(): PreviousStory[] {
@@ -90,6 +102,14 @@ function previousStories(): PreviousStory[] {
 				concept: z.string().parse(record.concept),
 				story: z.string().parse(record.story),
 				relationship: z.string().parse(record.relationship),
+				message: typeof record.message === "string" ? record.message : null,
+				choice: typeof record.choice === "string" ? record.choice : null,
+				emotional_mode:
+					typeof record.emotional_mode === "string"
+						? record.emotional_mode
+						: null,
+				ending_type:
+					typeof record.ending_type === "string" ? record.ending_type : null,
 			};
 		})
 		.sort((a, b) => b.id.localeCompare(a.id))
@@ -281,8 +301,9 @@ async function generate(brief?: string): Promise<GenerationRow> {
 		preferences:
 			"口ずさみやすいサビのフック、聴き手のテンションや感情を明確に動かす音作り。既存作品の歌詞・旋律・固有表現は一切借りず、完全オリジナルとして表現する。",
 		history_use:
-			"previous_storiesは過去作品であり、重複を避けるための参考です。毎日新しいコンセプトで届けるため、直近の過去作品とはジャンル・テンポ・用途（家事/作業/ドライブ/夜更け/感情など）・モチーフを明確に変え、同じ題材・小道具・感情の流れを反復しないでください。",
+			"previous_storiesは直近8曲です。タイトルや語彙だけでなく、誰が何を選んだか、message、emotional_mode、ending_typeを比べてください。欄がnullの古い曲はconcept/story/relationshipから文脈を読み、欠けた事実を捏造しないでください。特に『夜・風・自分のペースで一歩踏み出す』の連続を避け、同じ観察・選択・結末を続けないでください。",
 		use_case_playlists: config.use_case_playlists,
+		story_contract: config.story_contract,
 		previous_stories: previous,
 	};
 	const titleRules =
@@ -313,15 +334,17 @@ async function generate(brief?: string): Promise<GenerationRow> {
 		schema: DraftSchema,
 		prompt: [
 			"あなたは「雨晴はうの人類観測所」の作詞家・作曲家です。今回の歌が伝えるコンセプト、感情の動き、聴き手の体験をひとつにまとめ、歌詞と音楽とジャケット情景を一緒に設計してください。",
-			"雨晴はうは全曲を単一の声で歌う歌手ではなくチャンネルのキュレーターです。今回の曲のテーマ・用途・感情に合うボーカル、テンポ、編曲、音色を自由に設計します。特定の架空の町や固定の登場人物設定に縛られず、初めて聴く人にも一曲単体で強く刺さる作品にしてください。",
+			"雨晴はうは全曲を単一の声で歌う歌手ではなくチャンネルのキュレーターです。今回の曲のテーマ・用途・感情に合うボーカル、テンポ、編曲、音色を自由に設計します。固定の架空の町や登場人物設定に縛られず、初めて聴く人にも一曲単体で強く刺さる作品にしてください。個人の気分に限らず、関係・仕事・日常の摩擦も、一つの具体的な場面から自然に見えるときは観察対象にします。説教や時事クリックベイトにはしません。",
+			"今回の曲は、見過ごされそうな音・物・仕草のうち一つを観察の入口に選び、それが見せる矛盾・ stakes・人間の真実を一文のmessageにしてください。storyと歌詞には初期状態、具体的な引っかかり／転換、主人公が選ぶこと、選んだ後の終わり方を通してください。終わりは希望の一歩に固定せず、ほろ苦さ、未解決の問い、関係修復、責任を引き受けること、皮肉な勝利、別れも観察に忠実なら選べます。",
 			"聴き手の感情やテンションを明確に動かすことを大切にします。具体的な場面やリズム感のある言葉選びで、口ずさみたくなるサビを作ってください。",
 			"既存作品の歌詞、語句、人物、場面、筋書き、旋律、固有フレーズは一切借りません。",
-			"歌詞は新しく書きます。titleは3〜15文字前後の短い曲名、use_caseは4つの聴き手の場面（q1_action_boost / q2_focus_boost / q3_daily_flow / q4_night_reset）から最も合う主用途を1つ、secondary_use_casesは別の場面にもはっきり合う場合だけ最大1つ選び、なければ空配列にします。BPMだけで用途を決めず、曲のコンセプト・歌詞・完成音源がその場面に合うかで選びます。conceptは一文で伝わる今回の核、storyは概要欄に載せる2〜3文の曲の背景・聴きどころ、relationshipは曲の視点やテーマの軸、featured_charactersは視点やモチーフ名の配列（例: ['語り手']）、styleは音楽生成用の英語説明、lyricsは自由な行分けの歌詞全文、thumbnail_promptはYouTubeジャケットサムネイル用の英語画像生成プロンプト（曲の世界観とエネルギーに合う高品質なビジュアル・16:9・文字やロゴなし）、visual_directionは曲のためのレンダラー非依存の映像設計です。",
+			"歌詞は新しく書きます。titleは3〜15文字前後の短い曲名、use_caseは4つの聴き手の場面から最も合う主用途を1つ、secondary_use_casesは別の場面にも明確に合う場合だけ最大1つ選びます。conceptは一文の核、observationは細部、messageはその細部が見せる真実を一文で、initial_state/friction/choiceは話の始め・引っかかり・選択をそれぞれ短く、emotional_modeとending_typeは今回の感情と着地を表します。storyは概要欄向け2〜3文、relationshipは視点や関係、featured_charactersは視点やモチーフ名、styleは音楽生成用英語説明、lyricsは行分けした歌詞全文、thumbnail_promptは曲固有の文字なし16:9ジャケットで紺・ネイビーを使わず、visual_directionはレンダラー非依存の映像設計です。",
+			`制作契約: ${JSON.stringify(config.story_contract)}`,
 			`選んだタイトル: ${titleProposal.value.title}`,
 			`タイトルだけの批評: ${JSON.stringify(titleReview.value)}`,
 			"このタイトルの約束に沿う曲を作り、titleには選んだタイトルをそのまま入れてください。",
 			"jizura.visual_arc.opening_hook、clue_lyric、climax_lyricは、lyricsに実在する歌詞を文字どおり引用します。歌詞にない映像説明や場面説明を混ぜず、短い歌詞だけを設定してください。opening_hookは最初に歌う行、clue_lyricはopening_hookの直後に歌う具体的な歌詞行にしてください。手掛かりは曲固有の物・音・像を短く示し、後半でも自然に再登場させて意味を深めます。冒頭に長い前奏を置く場合も、実音源で両方が30秒以内に歌われるよう、歌詞行を短く保ちます。",
-			"visual_directionには冒頭のフック、30秒以内の具体的な手掛かり、曲固有の視覚モチーフ、ブリッジまたは最後のサビでの変化・回収を記します。実音源に合わせ、クライマックスで同じモチーフを変化させて感情を一段動かし、その後は変化後の状態を保ちます。曲ごとに形式と見せ方を選び、全曲共通の物語テンプレートは使いません。現行の日次経路のJIZURAレンダーに合わせる場合は、jizuraとしてtheme_id、style_id、mood_id、palette、motif_layout_id、visual_arc、climax_palette、rationaleを含む形式もあわせて作成します。",
+			"visual_directionには冒頭のフック、30秒以内の具体的な手掛かり、曲固有の視覚モチーフ、ブリッジまたは最後のサビでの変化・回収、終わりに残す視覚状態を記します。実音源に合わせ、クライマックスで同じモチーフを変化させ、その後はその状態を終わりまで保ちます。visual_arc.transformationは絵として何がどう変わるか、closing_stateは最後に画面へ残る状態です。字幕は歌詞だけにし、説明文や注釈を画面へ足しません。曲ごとに見せ方を選び、全曲共通の物語テンプレートは使いません。JIZURAの色は紺・ネイビーを避け、曲の世界観に合う暖色・炭色・明るい編集色から選びます。",
 			`企画の手掛かり: ${JSON.stringify(context)}`,
 		].join("\n\n"),
 	});
@@ -335,7 +358,7 @@ async function generate(brief?: string): Promise<GenerationRow> {
 			rules: titleRules,
 			initialTitle: titleProposal.value.title,
 			titleReview: titleReview.value,
-			body: `完成稿のタイトル: ${draft.title}\nコンセプト: ${draft.concept}\n物語: ${draft.story}\n人物関係: ${draft.relationship}\n登場人物: ${draft.featured_characters.join("・")}\n音楽方向: ${draft.style}\n\n完成歌詞:\n${draft.lyrics}`,
+			body: `完成稿のタイトル: ${draft.title}\nコンセプト: ${draft.concept}\n観察: ${draft.observation}\nメッセージ: ${draft.message}\n物語: ${draft.story}\n選択: ${draft.choice}\n感情: ${draft.emotional_mode}\n終わり方: ${draft.ending_type}\n人物関係: ${draft.relationship}\n登場人物: ${draft.featured_characters.join("・")}\n音楽方向: ${draft.style}\n\n完成歌詞:\n${draft.lyrics}`,
 		}),
 	});
 	draft.title = titleFit.value.title;
@@ -358,6 +381,7 @@ async function generate(brief?: string): Promise<GenerationRow> {
 	const jizuraPlan = alignedJizura
 		? HumanityJizuraPlanRecordSchema.parse({
 				...alignedJizura.plan,
+				visual_direction: draft.visual_direction,
 				version: 1,
 				generation_id: id,
 				title: draft.title,
@@ -376,6 +400,13 @@ async function generate(brief?: string): Promise<GenerationRow> {
 		use_case: draft.use_case,
 		secondary_use_cases: draft.secondary_use_cases,
 		concept: draft.concept,
+		observation: draft.observation,
+		message: draft.message,
+		initial_state: draft.initial_state,
+		friction: draft.friction,
+		choice: draft.choice,
+		emotional_mode: draft.emotional_mode,
+		ending_type: draft.ending_type,
 		story: draft.story,
 		relationship: draft.relationship,
 		featured_characters: draft.featured_characters,
@@ -573,6 +604,48 @@ function probeAudio(file: string): {
 	};
 }
 
+function measureAudioMastering(file: string): {
+	integrated_loudness_lufs: number;
+	true_peak_dbtp: number;
+} {
+	const result = spawnSync(
+		"ffmpeg",
+		[
+			"-hide_banner",
+			"-nostats",
+			"-i",
+			file,
+			"-vn",
+			"-af",
+			"loudnorm=I=-16:TP=-1:LRA=11:print_format=json",
+			"-f",
+			"null",
+			"-",
+		],
+		{ cwd: ROOT, encoding: "utf8", maxBuffer: 1024 * 1024 * 16 },
+	);
+	if (result.error) throw result.error;
+	if (result.status !== 0) {
+		throw new Error(
+			`Humanity audio mastering analysis failed: ${(result.stderr ?? "").trim().slice(-1000)}`,
+		);
+	}
+	const jsonBlock = (result.stderr ?? "").match(
+		/\{\s*"input_i"[\s\S]*?\}/,
+	)?.[0];
+	const measurement = jsonBlock
+		? (JSON.parse(jsonBlock) as { input_i?: string; input_tp?: string })
+		: {};
+	const integrated = Number(measurement.input_i);
+	const truePeak = Number(measurement.input_tp);
+	if (!Number.isFinite(integrated) || !Number.isFinite(truePeak)) {
+		throw new Error(
+			"Humanity audio mastering analysis did not return integrated LUFS and true peak dBTP",
+		);
+	}
+	return { integrated_loudness_lufs: integrated, true_peak_dbtp: truePeak };
+}
+
 function songOfRun(dir: string): GenerationRow | undefined {
 	return generations(readLedger()).find(
 		(row) => row.id === fs.readJsonSync(path.join(dir, "song.json")).id,
@@ -660,6 +733,23 @@ async function prepare(date: string, slot?: string): Promise<void> {
 	if (currentPvVersion !== 3)
 		renderJizura(song.audio, lyricsPath, visualPlanPath, dir);
 	const videoAudio = probeAudio(videoPath);
+	const audioMastering = measureAudioMastering(videoPath);
+	if (audioMastering.true_peak_dbtp > -1.0) {
+		throw new Error(
+			`Humanity full-song audio exceeds -1.0 dBTP ceiling: ${audioMastering.true_peak_dbtp} dBTP`,
+		);
+	}
+	fs.writeJsonSync(
+		path.join(dir, "audio_metrics.json"),
+		{
+			measured_from: path.relative(ROOT, videoPath),
+			integrated_loudness_lufs: audioMastering.integrated_loudness_lufs,
+			true_peak_dbtp: audioMastering.true_peak_dbtp,
+			true_peak_ceiling_dbtp: -1.0,
+			ceiling_status: "PASS",
+		},
+		{ spaces: 2 },
+	);
 	const authoringPath = path.join(generationDir, "creative_authoring.json");
 	const authoring = fs.existsSync(authoringPath)
 		? (fs.readJsonSync(authoringPath) as {

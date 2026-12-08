@@ -12,6 +12,7 @@ import {
 import { ROOT } from "../io/core.js";
 
 type JsonRecord = Record<string, unknown>;
+type StoryPhase = "opening" | "elevation" | "afterglow";
 type Track = {
 	runId: string;
 	title: string;
@@ -24,6 +25,15 @@ type Track = {
 	mood: string | null;
 	duration: number;
 	videoSha256: string;
+	storyPhase: StoryPhase;
+	concept: string;
+	message: string | null;
+	story: string;
+	emotionalMode: string | null;
+	endingType: string | null;
+	runDir: string;
+	thumbnailPath: string;
+	audioSha256: string | null;
 };
 
 const USE_CASES = new Set([
@@ -33,6 +43,48 @@ const USE_CASES = new Set([
 	"q4_night_reset",
 ]);
 type HumanityUseCase = Track["useCases"][number];
+const STORY_MIX_TAGS = [
+	"作業用BGM",
+	"勉強用BGM",
+	"集中用BGM",
+	"仕事用BGM",
+	"読書用BGM",
+	"家事用BGM",
+	"ドライブBGM",
+	"長時間BGM",
+	"60分BGM",
+	"1時間BGM",
+	"日本語音楽",
+	"オリジナル曲",
+	"AI音楽",
+	"人類観測所",
+	"雨晴はう",
+	"物語音楽",
+	"ストーリーMIX",
+	"作業用音楽",
+	"集中音楽",
+	"勉強音楽",
+	"J-pop",
+	"J-rock",
+	"Japanese music",
+	"Japanese songs",
+	"original music",
+	"AI music",
+	"story mix",
+	"playlist mix",
+	"study music",
+	"focus music",
+	"work music",
+	"music for work",
+	"music for studying",
+	"reading music",
+	"driving music",
+	"relaxing music",
+	"long mix",
+	"one hour mix",
+	"lyric video",
+	"independent music",
+];
 
 function record(file: string): JsonRecord {
 	if (!fs.existsSync(file)) return {};
@@ -88,10 +140,102 @@ function durationSeconds(file: string): number {
 	return value;
 }
 
-function publishedTracks(): Promise<Track[]> {
+function measureAudioMastering(file: string): {
+	integrated_loudness_lufs: number;
+	true_peak_dbtp: number;
+} {
+	const result = spawnSync(
+		"ffmpeg",
+		[
+			"-hide_banner",
+			"-nostats",
+			"-i",
+			file,
+			"-vn",
+			"-af",
+			"loudnorm=I=-16:TP=-1:LRA=11:print_format=json",
+			"-f",
+			"null",
+			"-",
+		],
+		{ cwd: ROOT, encoding: "utf8", maxBuffer: 1024 * 1024 * 16 },
+	);
+	if (result.error) throw result.error;
+	if (result.status !== 0)
+		throw new Error(
+			`ffmpeg true-peak analysis failed: ${(result.stderr ?? "").trim().slice(-1000)}`,
+		);
+	const jsonBlock = (result.stderr ?? "").match(
+		/\{\s*"input_i"[\s\S]*?\}/,
+	)?.[0];
+	const measurement = jsonBlock
+		? (JSON.parse(jsonBlock) as { input_i?: string; input_tp?: string })
+		: {};
+	const integrated = Number(measurement.input_i);
+	const truePeak = Number(measurement.input_tp);
+	if (!Number.isFinite(integrated) || !Number.isFinite(truePeak)) {
+		throw new Error("ffmpeg did not report integrated LUFS and true peak dBTP");
+	}
+	return { integrated_loudness_lufs: integrated, true_peak_dbtp: truePeak };
+}
+
+function runThumbnail(source: string, output: string): void {
+	const font = "/usr/share/fonts/opentype/noto/NotoSansCJK-Black.ttc";
+	if (!fs.existsSync(font))
+		throw new Error(`Story MIX thumbnail font is missing: ${font}`);
+	const filter = [
+		"scale=1280:720:force_original_aspect_ratio=increase",
+		"crop=1280:720",
+		"hue=s=0",
+		"colorbalance=rs=0.16:gs=0.05:bs=-0.12",
+		"eq=contrast=1.08:brightness=-0.02",
+		"drawbox=x=0:y=0:w=1280:h=720:color=#211b1a@0.45:t=fill",
+		`drawtext=fontfile=${font}:text='60分':fontcolor=#fff8ec:fontsize=136:borderw=6:bordercolor=#221b1aff:x=70:y=105`,
+		`drawtext=fontfile=${font}:text='STORY MIX':fontcolor=#ffd166:fontsize=74:borderw=5:bordercolor=#221b1aff:x=74:y=306`,
+		`drawtext=fontfile=${font}:text='物語がほどけて、余韻まで':fontcolor=#fff8ec:fontsize=42:borderw=4:bordercolor=#221b1aff:x=78:y=520`,
+	].join(",");
+	run("ffmpeg", [
+		"-y",
+		"-loglevel",
+		"error",
+		"-i",
+		source,
+		"-frames:v",
+		"1",
+		"-vf",
+		filter,
+		"-q:v",
+		"3",
+		output,
+	]);
+	if (!fs.existsSync(output) || fs.statSync(output).size > 2 * 1024 * 1024) {
+		throw new Error(
+			"Story MIX thumbnail did not produce a JPEG within YouTube's 2 MB limit",
+		);
+	}
+}
+
+function publishedTracks(storyMix = false): Promise<Track[]> {
 	const musicConfig = loadMusicConfig(ROOT);
 	const generationRoot = path.resolve(ROOT, musicConfig.output_dir);
 	const bucketDir = path.join(ROOT, "runs", "humanity_observatory");
+	const generationLedger = path.join(generationRoot, "ledger.jsonl");
+	const audioHashes = new Map<string, string>();
+	if (fs.existsSync(generationLedger)) {
+		for (const line of fs
+			.readFileSync(generationLedger, "utf8")
+			.split(/\r?\n/u)) {
+			if (!line.trim()) continue;
+			const row = JSON.parse(line) as JsonRecord;
+			if (
+				row.kind === "generation" &&
+				typeof row.id === "string" &&
+				typeof row.audio_sha256 === "string"
+			) {
+				audioHashes.set(row.id, row.audio_sha256);
+			}
+		}
+	}
 	return Promise.all(
 		fs
 			.readdirSync(bucketDir, { withFileTypes: true })
@@ -130,9 +274,23 @@ function publishedTracks(): Promise<Track[]> {
 					path.join(generationDir, "creative_authoring.json"),
 				);
 				const useCases = parseHumanityUseCases(authoring);
-				if (useCases.length === 0) return null;
+				if (!storyMix && useCases.length === 0) return null;
 				const jizura = record(path.join(generationDir, "jizura.json"));
 				const mood = typeof jizura.mood_id === "string" ? jizura.mood_id : null;
+				const endingType =
+					typeof authoring.ending_type === "string"
+						? authoring.ending_type
+						: null;
+				const endingText =
+					`${endingType ?? ""} ${typeof authoring.story === "string" ? authoring.story : ""}`.toLowerCase();
+				const storyPhase: StoryPhase = useCases.includes("q3_daily_flow")
+					? "opening"
+					: useCases.includes("q4_night_reset") ||
+							/bittersweet|unresolved|afterglow|未解決|ほろ苦|余韻|別れ/u.test(
+								endingText,
+							)
+						? "afterglow"
+						: "elevation";
 				const publishedAt =
 					typeof youtube.published_at === "string"
 						? youtube.published_at
@@ -144,14 +302,98 @@ function publishedTracks(): Promise<Track[]> {
 					title: title.trim(),
 					videoId: publication.video_id,
 					videoPath,
+					runDir,
+					thumbnailPath: path.join(runDir, musicConfig.thumbnail.file),
 					publishedAt,
 					useCases,
 					mood,
+					storyPhase,
+					concept:
+						typeof authoring.concept === "string" ? authoring.concept : "",
+					message:
+						typeof authoring.message === "string" ? authoring.message : null,
+					story: typeof authoring.story === "string" ? authoring.story : "",
+					emotionalMode:
+						typeof authoring.emotional_mode === "string"
+							? authoring.emotional_mode
+							: null,
+					endingType,
+					audioSha256: audioHashes.get(song.id) ?? null,
 					duration: durationSeconds(videoPath),
 					videoSha256: await hashFile(videoPath),
 				} satisfies Track;
 			}),
-	).then((tracks) => tracks.filter((track): track is Track => track !== null));
+	).then((tracks) => {
+		const eligible = tracks
+			.filter((track): track is Track => track !== null)
+			.sort(
+				(a, b) =>
+					a.publishedAt.localeCompare(b.publishedAt) ||
+					a.runId.localeCompare(b.runId),
+			);
+		if (!storyMix) return eligible;
+		const distinct = new Map<string, Track>();
+		for (const track of eligible) {
+			const key = track.audioSha256 ?? track.videoId;
+			if (!distinct.has(key)) distinct.set(key, track);
+		}
+		return [...distinct.values()];
+	});
+}
+
+function selectUniqueTracksNearDuration(
+	tracks: readonly Track[],
+	targetSeconds: number,
+): Track[] {
+	const maxSeconds = Math.ceil(targetSeconds + 180);
+	const totals = new Map<number, Track[]>([[0, []]]);
+	for (const track of tracks) {
+		const duration = Math.max(1, Math.round(track.duration));
+		for (const [total, selection] of [...totals.entries()]) {
+			const next = total + duration;
+			if (next <= maxSeconds && !totals.has(next))
+				totals.set(next, [...selection, track]);
+		}
+	}
+	const target = Math.round(targetSeconds);
+	const best = [...totals.entries()]
+		.filter(([total, selection]) => total > 0 && selection.length > 1)
+		.sort(
+			(a, b) =>
+				Math.abs(a[0] - target) - Math.abs(b[0] - target) ||
+				b[1].length - a[1].length,
+		)[0];
+	if (!best)
+		throw new Error(
+			`Verified public Humanity catalog cannot reach a multi-track ${targetSeconds}-second mix`,
+		);
+	const selected = [...best[1]];
+	const chronological = [...selected].sort(
+		(a, b) =>
+			a.publishedAt.localeCompare(b.publishedAt) ||
+			a.runId.localeCompare(b.runId),
+	);
+	const fallbackSize = Math.max(1, Math.floor(chronological.length * 0.18));
+	if (!selected.some((track) => track.storyPhase === "opening")) {
+		for (const track of chronological.slice(0, fallbackSize))
+			track.storyPhase = "opening";
+	}
+	if (!selected.some((track) => track.storyPhase === "afterglow")) {
+		for (const track of chronological.slice(-fallbackSize))
+			track.storyPhase = "afterglow";
+	}
+	return selected.sort((a, b) => {
+		const order: Record<StoryPhase, number> = {
+			opening: 0,
+			elevation: 1,
+			afterglow: 2,
+		};
+		return (
+			order[a.storyPhase] - order[b.storyPhase] ||
+			a.publishedAt.localeCompare(b.publishedAt) ||
+			a.runId.localeCompare(b.runId)
+		);
+	});
 }
 
 function chapterTime(totalSeconds: number): string {
@@ -165,11 +407,18 @@ function chapterTime(totalSeconds: number): string {
 }
 
 export function buildCompilationChapters(
-	tracks: readonly Pick<Track, "title" | "duration">[],
+	tracks: readonly (Pick<Track, "title" | "duration"> &
+		Partial<Pick<Track, "storyPhase">>)[],
 ): string[] {
 	let cursor = 0;
 	return tracks.map((track) => {
-		const chapter = `${chapterTime(cursor)} ${track.title.replace(/[\r\n]/g, " ").trim()}`;
+		const phases: Record<StoryPhase, string> = {
+			opening: "はじまり / Opening",
+			elevation: "変化 / Shift",
+			afterglow: "余韻 / Afterglow",
+		};
+		const phase = track.storyPhase ? `[${phases[track.storyPhase]}] ` : "";
+		const chapter = `${chapterTime(cursor)} ${phase}${track.title.replace(/[\r\n]/g, " ").trim()}`;
 		cursor += track.duration;
 		return chapter;
 	});
@@ -189,6 +438,20 @@ export function parseArgs(args: string[]): Record<string, string> {
 		const key = split.shift();
 		const value = split.join("=");
 		if (!key || !value) throw new Error(`Expected --name=value, got ${arg}`);
+		if (
+			![
+				"use-case",
+				"date",
+				"count",
+				"mood",
+				"revision",
+				"story-mix",
+				"target-minutes",
+				"out",
+			].includes(key)
+		) {
+			throw new Error(`Unsupported preparation option: --${key}`);
+		}
 		if (parsed[key]) throw new Error(`Duplicate option: --${key}`);
 		parsed[key] = value;
 	}
@@ -204,13 +467,25 @@ async function main(): Promise<void> {
 	const count = Number(args.count ?? "3");
 	const mood = args.mood?.trim() || null;
 	const revision = args.revision?.trim() || null;
+	const storyMix = args["story-mix"] === "true";
+	const targetMinutes = Number(args["target-minutes"] ?? "60");
 	if (revision && !/^[a-z0-9][a-z0-9-]{0,31}$/.test(revision)) {
 		throw new Error("--revision must be a lowercase alphanumeric slug");
 	}
-	if (!USE_CASES.has(rawUseCase)) {
+	if (!storyMix && !USE_CASES.has(rawUseCase)) {
 		throw new Error(`--use-case must be one of ${[...USE_CASES].join(", ")}`);
 	}
-	const useCase = rawUseCase as HumanityUseCase;
+	const useCase = (rawUseCase || "q3_daily_flow") as HumanityUseCase;
+	if (
+		storyMix &&
+		(!Number.isFinite(targetMinutes) ||
+			targetMinutes < 30 ||
+			targetMinutes > 120)
+	) {
+		throw new Error(
+			"--target-minutes must be between 30 and 120 for a Story MIX",
+		);
+	}
 	if (
 		!/^\d{4}-\d{2}-\d{2}$/.test(date) ||
 		new Date(`${date}T00:00:00.000Z`).toISOString().slice(0, 10) !== date
@@ -220,22 +495,34 @@ async function main(): Promise<void> {
 	if (!Number.isInteger(count) || count < 2 || count > 12) {
 		throw new Error("--count must be an integer from 2 to 12");
 	}
-	const candidates = (await publishedTracks())
-		.filter(
-			(track) =>
-				track.useCases.includes(useCase) && (!mood || track.mood === mood),
-		)
-		.sort(
-			(a, b) =>
-				b.publishedAt.localeCompare(a.publishedAt) ||
-				a.runId.localeCompare(b.runId),
-		)
-		.slice(0, count)
-		.sort(
-			(a, b) =>
-				a.publishedAt.localeCompare(b.publishedAt) ||
-				a.runId.localeCompare(b.runId),
+	const catalog = await publishedTracks(storyMix);
+	const catalogSeconds = catalog.reduce(
+		(sum, track) => sum + track.duration,
+		0,
+	);
+	if (storyMix && catalogSeconds < targetMinutes * 60) {
+		throw new Error(
+			`Story MIX needs ${targetMinutes} minutes of distinct verified public tracks; catalog has ${catalog.length} audio-distinct tracks totaling ${Math.floor(catalogSeconds / 60)} minutes. Repeats are not used.`,
 		);
+	}
+	const candidates = storyMix
+		? selectUniqueTracksNearDuration(catalog, targetMinutes * 60)
+		: catalog
+				.filter(
+					(track) =>
+						track.useCases.includes(useCase) && (!mood || track.mood === mood),
+				)
+				.sort(
+					(a, b) =>
+						b.publishedAt.localeCompare(a.publishedAt) ||
+						a.runId.localeCompare(b.runId),
+				)
+				.slice(0, count)
+				.sort(
+					(a, b) =>
+						a.publishedAt.localeCompare(b.publishedAt) ||
+						a.runId.localeCompare(b.runId),
+				);
 	if (candidates.length < 2) {
 		throw new Error(
 			`Compilation needs at least 2 verified public tracks; matched ${candidates.length}`,
@@ -262,7 +549,7 @@ async function main(): Promise<void> {
 			path.join(
 				ROOT,
 				"artifacts/humanity_compilations",
-				`${date}-${useCase}${mood ? `-${mood}` : ""}${revision ? `-${revision}` : ""}`,
+				`${date}-${storyMix ? "story-mix" : useCase}${mood ? `-${mood}` : ""}${revision ? `-${revision}` : ""}`,
 			),
 	);
 	const manifestFile = path.join(outputDir, "manifest.json");
@@ -293,19 +580,141 @@ async function main(): Promise<void> {
 	const chapters = buildCompilationChapters(candidates);
 	const chapterFile = path.join(stageDir, "chapters.txt");
 	fs.writeFileSync(chapterFile, chapters.join("\n"));
-	const description = [
-		`人類観測所オリジナル曲｜${humanityCompilationLabel(useCase)}${mood ? `・${mood}` : ""}`,
-		"",
-		`プレイリスト: ${playlistUrl}`,
-		"",
-		...chapters,
-		"",
-		...candidates.map(
-			(track) =>
-				`${track.title}: https://www.youtube.com/watch?v=${track.videoId}`,
-		),
-	].join("\n");
+	const phaseNames: Record<StoryPhase, string> = {
+		opening: "はじまり / Opening",
+		elevation: "変化と高まり / Shift and lift",
+		afterglow: "余韻 / Lingering afterglow",
+	};
+	const storyArcNotes = (["opening", "elevation", "afterglow"] as const).map(
+		(phase) =>
+			`${phaseNames[phase]}: ${
+				candidates
+					.filter((track) => track.storyPhase === phase)
+					.map((track) => track.title)
+					.join("、") || "—"
+			}`,
+	);
+	const trackLinks = candidates.map(
+		(track, index) =>
+			`${String(index + 1).padStart(2, "0")}. ${track.title} — https://www.youtube.com/watch?v=${track.videoId}`,
+	);
+	const selectedSeconds = candidates.reduce(
+		(sum, track) => sum + track.duration,
+		0,
+	);
+	const description = storyMix
+		? [
+				"人類観測所の歌を、観察から変化、そして余韻へ。作業・勉強・読書に流して聴ける60分のストーリーMIXです。",
+				`公開確認済みの重複なし楽曲 ${catalog.length} 曲（合計 ${Math.floor(catalogSeconds / 60)} 分）から ${candidates.length} 曲を選びました。収録実尺は ${Math.floor(selectedSeconds / 60)} 分 ${Math.floor(selectedSeconds % 60)} 秒。曲の繰り返し・2周目はありません。`,
+				"",
+				`プレイリスト: ${playlistUrl}`,
+				"",
+				"流れ: はじまり → 変化と高まり → 余韻",
+				...storyArcNotes,
+				"",
+				"Track list",
+				...chapters,
+				"",
+				...trackLinks,
+				"",
+				"次に聴きたい曲やテーマがあれば、コメントで教えてください。",
+				"",
+				"A 60-minute story-led mix from Humanity Observatory: small observations open into change, then linger in the afterglow. Leave it on for work, study, reading, or a quiet drive.",
+				`Catalog math: ${catalog.length} distinct verified public songs (${(catalogSeconds / 60).toFixed(1)} minutes total); ${candidates.length} tracks selected for ${(selectedSeconds / 60).toFixed(1)} minutes. No repeated track and no second playlist loop.`,
+				"",
+				"Flow: Opening → Shift and lift → Lingering afterglow",
+				...storyArcNotes,
+				"",
+				"Tell us in the comments which song or theme you would like to hear next.",
+			].join("\n")
+		: [
+				`人類観測所オリジナル曲｜${humanityCompilationLabel(useCase)}${mood ? `・${mood}` : ""}`,
+				"",
+				`プレイリスト: ${playlistUrl}`,
+				"",
+				...chapters,
+				"",
+				...candidates.map(
+					(track) =>
+						`${track.title}: https://www.youtube.com/watch?v=${track.videoId}`,
+				),
+			].join("\n");
 	fs.writeFileSync(path.join(stageDir, "description.txt"), description);
+	const title = storyMix
+		? "【Playlist】J-pop × Story Songs｜物語がほどけて、余韻まで【作業・勉強・集中用BGM】"
+		: `作業用BGM｜${humanityCompilationLabel(useCase)}オリジナル曲集【人類観測所】`;
+	if (storyMix) {
+		let thumbnailSource = candidates[0]?.thumbnailPath;
+		if (!thumbnailSource || !fs.existsSync(thumbnailSource)) {
+			thumbnailSource = path.join(stageDir, "thumbnail-source.jpg");
+			const firstTrack = candidates[0];
+			if (!firstTrack)
+				throw new Error("Story MIX has no first track for thumbnail art");
+			run("ffmpeg", [
+				"-y",
+				"-loglevel",
+				"error",
+				"-ss",
+				"17",
+				"-i",
+				firstTrack.videoPath,
+				"-frames:v",
+				"1",
+				thumbnailSource,
+			]);
+		}
+		runThumbnail(thumbnailSource, path.join(stageDir, "thumbnail.jpg"));
+	}
+	const releaseMetadata = {
+		metadata_status: "PREPARED_FOR_DISTRIBUTION",
+		title,
+		artist: "雨晴はうの人類観測所",
+		release_type: storyMix ? "60-minute story mix" : "playlist compilation",
+		languages: storyMix ? ["ja", "en"] : ["ja"],
+		distribution_metadata: storyMix
+			? {
+					release_title: title,
+					primary_artist: "雨晴はうの人類観測所",
+					release_date: date,
+					primary_language: "Japanese",
+					additional_languages: ["English"],
+					genres: ["J-pop", "Story Songs"],
+					explicit_content: false,
+					track_count: candidates.length,
+					identifiers: { upc: null, isrcs: [] },
+				}
+			: null,
+		catalog: {
+			verified_public_distinct_tracks: catalog.length,
+			source_duration_seconds: catalogSeconds,
+		},
+		mix: {
+			target_seconds: storyMix ? targetMinutes * 60 : null,
+			selected_source_duration_seconds: selectedSeconds,
+			repeated_tracks: false,
+			second_loop: false,
+		},
+		tracks: candidates.map((track, index) => ({
+			number: index + 1,
+			title: track.title,
+			video_id: track.videoId,
+			source_run_id: track.runId,
+			duration_seconds: track.duration,
+			story_phase: track.storyPhase,
+			concept: track.concept,
+			message: track.message,
+			story: track.story,
+			emotional_mode: track.emotionalMode,
+			ending_type: track.endingType,
+		})),
+		tags: storyMix ? STORY_MIX_TAGS : [],
+	};
+	if (storyMix)
+		fs.writeJsonSync(
+			path.join(stageDir, "release_metadata.json"),
+			releaseMetadata,
+			{ spaces: 2 },
+		);
 	const inputs: string[] = [];
 	const filters: string[] = [];
 	for (let index = 0; index < candidates.length; index += 1) {
@@ -313,9 +722,21 @@ async function main(): Promise<void> {
 		if (!track) continue;
 		inputs.push("-i", track.videoPath);
 		filters.push(
-			`[${index}:v]scale=1920:1080:force_original_aspect_ratio=decrease,pad=1920:1080:(ow-iw)/2:(oh-ih)/2,setsar=1,fps=30,format=yuv420p[v${index}]`,
-			`[${index}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a${index}]`,
+			storyMix
+				? `[${index}:v]scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,hue=s=0,colorbalance=rs=0.16:gs=0.05:bs=-0.12,eq=contrast=1.06:brightness=-0.01,setsar=1,fps=30,format=yuv420p[base${index}]`
+				: `[${index}:v]scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,setsar=1,fps=30,format=yuv420p[base${index}]`,
+			storyMix
+				? `[${index}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo,asplit=2[a${index}][s${index}]`
+				: `[${index}:a]aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo[a${index}]`,
 		);
+		if (storyMix) {
+			filters.push(
+				`[s${index}]showspectrum=s=1920x220:mode=combined:color=fire:scale=log:fscale=log:slide=scroll:fps=30:legend=0:gain=3:opacity=1[spec${index}]`,
+				`[base${index}][spec${index}]overlay=0:860:shortest=1,format=yuv420p[v${index}]`,
+			);
+		} else {
+			filters.push(`[base${index}]null[v${index}]`);
+		}
 	}
 	const concatInputs = candidates
 		.map((_, index) => `[v${index}][a${index}]`)
@@ -324,6 +745,9 @@ async function main(): Promise<void> {
 	filters.push("[a]loudnorm=I=-14:TP=-2:LRA=11[master]");
 	const partial = path.join(stageDir, "compilation.partial.mp4");
 	const output = path.join(stageDir, "compilation.mp4");
+	let outputDurationSeconds = 0;
+	let audioTruePeakDbtp = Number.NaN;
+	let audioIntegratedLufs = Number.NaN;
 	try {
 		run("ffmpeg", [
 			"-y",
@@ -383,6 +807,23 @@ async function main(): Promise<void> {
 				"Compilation FFmpeg output failed 1920x1080 media verification",
 			);
 		}
+		outputDurationSeconds = Number(media.format?.duration);
+		if (
+			storyMix &&
+			(outputDurationSeconds < 55 * 60 || outputDurationSeconds > 65 * 60)
+		) {
+			throw new Error(
+				`Rendered Story MIX duration is outside the 55–65 minute delivery range: ${outputDurationSeconds} seconds`,
+			);
+		}
+		const audioMastering = measureAudioMastering(partial);
+		audioTruePeakDbtp = audioMastering.true_peak_dbtp;
+		audioIntegratedLufs = audioMastering.integrated_loudness_lufs;
+		if (audioTruePeakDbtp > -1.0) {
+			throw new Error(
+				`Compilation audio true peak exceeds -1.0 dBTP ceiling: ${audioTruePeakDbtp} dBTP`,
+			);
+		}
 		fs.moveSync(partial, output);
 	} catch (error) {
 		fs.removeSync(stageDir);
@@ -393,6 +834,26 @@ async function main(): Promise<void> {
 		status: "PREPARED_NOT_PUBLISHED",
 		created_at: new Date().toISOString(),
 		use_case: useCase,
+		story_mix: storyMix,
+		title,
+		description,
+		tags: storyMix ? STORY_MIX_TAGS : [],
+		target_minutes: storyMix ? targetMinutes : null,
+		catalog_math: storyMix
+			? {
+					verified_public_audio_distinct_tracks: catalog.length,
+					source_duration_seconds: catalogSeconds,
+					source_duration_minutes: catalogSeconds / 60,
+					selected_track_count: candidates.length,
+					selected_source_duration_seconds: selectedSeconds,
+					selected_source_duration_minutes: selectedSeconds / 60,
+					repeated_tracks: false,
+					second_playlist_loop: false,
+				}
+			: null,
+		rendered_duration_seconds: outputDurationSeconds,
+		audio_true_peak_dbtp: audioTruePeakDbtp,
+		audio_integrated_loudness_lufs: audioIntegratedLufs,
 		mood,
 		revision,
 		playlist_url: playlistUrl,
@@ -406,8 +867,26 @@ async function main(): Promise<void> {
 			chapter: chapters[index],
 			use_cases: track.useCases,
 			mood: track.mood,
+			story_phase: track.storyPhase,
+			concept: track.concept,
+			message: track.message,
+			emotional_mode: track.emotionalMode,
+			ending_type: track.endingType,
+			audio_sha256: track.audioSha256,
 		})),
 		video_path: path.relative(ROOT, path.join(outputDir, "compilation.mp4")),
+		...(storyMix
+			? {
+					thumbnail_path: path.relative(
+						ROOT,
+						path.join(outputDir, "thumbnail.jpg"),
+					),
+					release_metadata_path: path.relative(
+						ROOT,
+						path.join(outputDir, "release_metadata.json"),
+					),
+				}
+			: {}),
 		video_sha256: await hashFile(output),
 	};
 	fs.writeJsonSync(path.join(stageDir, "manifest.json"), manifest, {

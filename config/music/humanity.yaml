@@ -63,6 +63,26 @@ metadata:
   credit: "Music: YuE2-3B (m-a-p) #YuE2 / Video: JIZURA (852wa, MIT) lyric motion"
   ai_disclosure: この曲の音楽、歌詞、映像、サムネイルはAIで生成しています。
 rights_declaration: 個人の立場の運営者として、歌詞は当該 run で新規に生成し、第三者の歌詞と音源を使っていない。
+story_contract:
+  observation_scope:
+    - 個人の気分
+    - 関係性や仕事
+    - 具体的な一場面から見える日常の社会的摩擦
+  required_spine:
+    - 見過ごされそうな音・物・仕草の観察
+    - 細部が示す矛盾や人間の真実を一文にしたmessage
+    - 初期状態から摩擦・転換を経て、選択と結末へ進む物語
+  ending_range:
+    - ほろ苦い余韻
+    - 未解決の問い
+    - 関係の修復
+    - 責任を引き受ける
+    - 皮肉な勝利
+    - 別れや未完のまま残る終わり
+  repetition_to_avoid:
+    - 夜・風・自分のペースで一歩踏み出す結末の連続
+    - 同じ観察、選択、感情モード、結末の型
+    - 説教と時事クリックベイト
 youtube_playlist:
   title: 雨晴はうの人類観測所 | オリジナル音楽
   description: 雨晴はうの人類観測所が制作するオリジナル楽曲とリリックビデオのプレイリスト。
