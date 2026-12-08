@@ -327,6 +327,7 @@ export const AgentStateSchema = z.object({
 	video_path: z.string().optional(),
 	publish_video_path: z.string().optional(),
 	thumbnail_path: z.string().optional(),
+	publication_asset_type: z.literal("compilation").optional(),
 	status: z.string().optional(),
 	director_data: DirectorDataSchema.optional(),
 	metadata: MetadataSchema.optional(),

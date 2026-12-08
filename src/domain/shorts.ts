@@ -5,6 +5,7 @@ import path from "node:path";
 import fs from "fs-extra";
 import { ROOT } from "../io/core.js";
 import { assertEditorialValueText } from "./editorial_value.js";
+import { loadMusicConfig } from "./humanity_music.js";
 
 type JsonRecord = Record<string, unknown>;
 
@@ -33,6 +34,46 @@ function run(command: string, args: string[]): string {
 		);
 	}
 	return result.stdout.trim();
+}
+
+function measureAudioMastering(file: string): {
+	integrated_loudness_lufs: number;
+	true_peak_dbtp: number;
+} {
+	const result = spawnSync(
+		"ffmpeg",
+		[
+			"-hide_banner",
+			"-nostats",
+			"-i",
+			file,
+			"-vn",
+			"-af",
+			"loudnorm=I=-16:TP=-1:LRA=11:print_format=json",
+			"-f",
+			"null",
+			"-",
+		],
+		{ cwd: ROOT, encoding: "utf8", maxBuffer: 1024 * 1024 * 16 },
+	);
+	if (result.error) throw result.error;
+	if (result.status !== 0) {
+		throw new Error(
+			`ffmpeg true-peak analysis failed: ${(result.stderr ?? "").trim().slice(-1000)}`,
+		);
+	}
+	const jsonBlock = (result.stderr ?? "").match(
+		/\{\s*"input_i"[\s\S]*?\}/,
+	)?.[0];
+	const measurement = jsonBlock
+		? (JSON.parse(jsonBlock) as { input_i?: string; input_tp?: string })
+		: {};
+	const integrated = Number(measurement.input_i);
+	const truePeak = Number(measurement.input_tp);
+	if (!Number.isFinite(integrated) || !Number.isFinite(truePeak)) {
+		throw new Error("ffmpeg did not report integrated LUFS and true peak dBTP");
+	}
+	return { integrated_loudness_lufs: integrated, true_peak_dbtp: truePeak };
 }
 
 function firstRecord(dir: string, candidates: string[]): JsonRecord {
@@ -133,6 +174,67 @@ const SHORT_SAFE_ZONE = {
 } as const;
 
 type TimedCaption = { start: number; end: number; text: string };
+
+export type ShortStoryWindow = {
+	startSeconds: number;
+	endSeconds: number;
+	selection: "story_arc" | "opening_fallback";
+};
+
+export function selectShortStoryWindow(input: {
+	cues: readonly TimedCaption[];
+	durationSeconds: number;
+	maxSeconds?: number;
+	openingHook?: string | null;
+	clueLyric?: string | null;
+	climaxLyric?: string | null;
+}): ShortStoryWindow {
+	const maxSeconds = Math.min(60, input.maxSeconds ?? 60);
+	const opening = input.openingHook?.trim();
+	const clue = input.clueLyric?.trim();
+	const climax = input.climaxLyric?.trim();
+	const normalized = (value: string) =>
+		value.normalize("NFKC").replace(/[\s\p{P}\p{S}]/gu, "");
+	const findCue = (marker: string | undefined, last = false) => {
+		if (!marker) return undefined;
+		const target = normalized(marker);
+		const matches = input.cues.filter((cue) =>
+			normalized(cue.text).includes(target),
+		);
+		return last ? matches.at(-1) : matches[0];
+	};
+	const openingCue = findCue(opening);
+	const clueCue = findCue(clue);
+	const climaxCue = findCue(climax, true);
+	if (openingCue && clueCue && climaxCue) {
+		const startSeconds = Math.max(0, openingCue.start - 1.5);
+		const endSeconds = Math.min(
+			input.durationSeconds,
+			startSeconds + maxSeconds,
+			Math.max(clueCue.end, climaxCue.end + 3),
+		);
+		if (
+			startSeconds <= openingCue.start &&
+			clueCue.start >= openingCue.start &&
+			climaxCue.start > clueCue.start &&
+			climaxCue.end <= endSeconds &&
+			endSeconds - startSeconds >= 8
+		) {
+			return { startSeconds, endSeconds, selection: "story_arc" };
+		}
+	}
+	const openingFallbackStart = openingCue
+		? Math.max(0, openingCue.start - 1.5)
+		: 0;
+	return {
+		startSeconds: openingFallbackStart,
+		endSeconds: Math.min(
+			input.durationSeconds,
+			openingFallbackStart + maxSeconds,
+		),
+		selection: "opening_fallback",
+	};
+}
 
 export type ShortHookLayout = {
 	lines: string[];
@@ -556,9 +658,6 @@ export async function generateVerticalShort(input: {
 			"Full episode duration is unavailable or too short for a Short",
 		);
 	}
-	const durationSeconds = Math.min(60, sourceDuration);
-	const cues = timedCaptions(input.runDir, durationSeconds);
-	fs.writeJsonSync(path.join(outputDir, "captions.json"), cues, { spaces: 2 });
 	const domain = input.runId.split("/")[0];
 	if (
 		!domain ||
@@ -566,6 +665,47 @@ export async function generateVerticalShort(input: {
 	) {
 		throw new Error(`Unsupported Shorts domain: ${input.runId}`);
 	}
+	const allCues = timedCaptions(input.runDir, sourceDuration);
+	const song = record(path.join(input.runDir, "song.json"));
+	const generationId = text(song.id);
+	const visualPlan = generationId
+		? record(
+				path.join(
+					ROOT,
+					loadMusicConfig(ROOT).output_dir,
+					generationId,
+					"jizura.json",
+				),
+			)
+		: {};
+	const visualArc = (visualPlan.visual_arc as JsonRecord | undefined) ?? {};
+	const storyWindow =
+		domain === "humanity_observatory"
+			? selectShortStoryWindow({
+					cues: allCues,
+					durationSeconds: sourceDuration,
+					openingHook: text(visualArc.opening_hook),
+					clueLyric: text(visualArc.clue_lyric),
+					climaxLyric: text(visualArc.climax_lyric),
+				})
+			: {
+					startSeconds: 0,
+					endSeconds: Math.min(60, sourceDuration),
+					selection: "opening_fallback" as const,
+				};
+	const durationSeconds = storyWindow.endSeconds - storyWindow.startSeconds;
+	const cues = allCues
+		.filter(
+			(cue) =>
+				cue.start < storyWindow.endSeconds &&
+				cue.end > storyWindow.startSeconds,
+		)
+		.map((cue) => ({
+			...cue,
+			start: Math.max(0, cue.start - storyWindow.startSeconds),
+			end: Math.min(durationSeconds, cue.end - storyWindow.startSeconds),
+		}));
+	fs.writeJsonSync(path.join(outputDir, "captions.json"), cues, { spaces: 2 });
 	const byosanPanel =
 		domain === "byosan_money" ? byosanOpeningPanel(input.runDir) : null;
 	const shortDate =
@@ -583,34 +723,37 @@ export async function generateVerticalShort(input: {
 			: "夜話アーカイブ";
 	const openingCues = splitJapaneseCaption(hook);
 	const openingEnd = 0.1 + openingCues.length * 1.2;
-	const intro: TimedCaption[] = byosanPanel
-		? [
-				{
-					start: 0.1,
-					end: 0.82,
-					text: `${byosanPanel.leftLabel} ${byosanPanel.leftValue}`,
-				},
-				{
-					start: 0.82,
-					end: 1.48,
-					text: `${byosanPanel.rightLabel} ${byosanPanel.rightValue}`,
-				},
-				{
-					start: 1.48,
-					end: 2.14,
-					text: byosanPanel.bullets[2] ?? "恐怖後の反発",
-				},
-				{
-					start: 2.14,
-					end: 3.1,
-					text: `${byosanPanel.leftValue} → ${byosanPanel.rightValue}`,
-				},
-			]
-		: openingCues.map((text, index) => ({
-				start: 0.1 + index * 1.2,
-				end: 0.1 + (index + 1) * 1.2,
-				text,
-			}));
+	const intro: TimedCaption[] =
+		domain === "humanity_observatory"
+			? []
+			: byosanPanel
+				? [
+						{
+							start: 0.1,
+							end: 0.82,
+							text: `${byosanPanel.leftLabel} ${byosanPanel.leftValue}`,
+						},
+						{
+							start: 0.82,
+							end: 1.48,
+							text: `${byosanPanel.rightLabel} ${byosanPanel.rightValue}`,
+						},
+						{
+							start: 1.48,
+							end: 2.14,
+							text: byosanPanel.bullets[2] ?? "恐怖後の反発",
+						},
+						{
+							start: 2.14,
+							end: 3.1,
+							text: `${byosanPanel.leftValue} → ${byosanPanel.rightValue}`,
+						},
+					]
+				: openingCues.map((text, index) => ({
+						start: 0.1 + index * 1.2,
+						end: 0.1 + (index + 1) * 1.2,
+						text,
+					}));
 	const captionOffset = shortCaptionOffset(
 		domain,
 		Boolean(byosanPanel),
@@ -631,6 +774,8 @@ export async function generateVerticalShort(input: {
 	);
 	const captionBounds = { x: 80, y: 800, width: 812, height: 220 };
 	let templateAudit: JsonRecord = {};
+	let truePeakDbtp = Number.NaN;
+	let integratedLoudnessLufs = Number.NaN;
 	try {
 		const jizuraVideo = path.join(outputDir, "short.jizura.mp4");
 		const seed = Number.parseInt(
@@ -651,6 +796,8 @@ export async function generateVerticalShort(input: {
 			visualTopic,
 			artist,
 			String(seed),
+			String(storyWindow.startSeconds),
+			String(durationSeconds),
 		]);
 		const jizuraAudit = record(jizuraVideo.replace(/\.mp4$/i, ".jizura.json"));
 		templateAudit =
@@ -662,6 +809,7 @@ export async function generateVerticalShort(input: {
 		].filter((value): value is JsonRecord =>
 			Boolean(value && typeof value === "object"),
 		);
+		const expectedBoundsCount = domain === "humanity_observatory" ? 1 : 2;
 		if (
 			jizuraAudit.tool !== "jizura" ||
 			Number(templateAudit.caption_count) < 1 ||
@@ -669,7 +817,7 @@ export async function generateVerticalShort(input: {
 			safeZone.right !== SHORT_SAFE_ZONE.right ||
 			safeZone.top !== SHORT_SAFE_ZONE.top ||
 			safeZone.bottom !== SHORT_SAFE_ZONE.bottom ||
-			verifiedBounds.length !== 2 ||
+			verifiedBounds.length !== expectedBoundsCount ||
 			verifiedBounds.some(
 				(rect) =>
 					Number(rect.x) < SHORT_SAFE_ZONE.left ||
@@ -688,6 +836,8 @@ export async function generateVerticalShort(input: {
 			"error",
 			"-i",
 			jizuraVideo,
+			"-ss",
+			String(storyWindow.startSeconds),
 			"-i",
 			sourceVideo,
 			"-t",
@@ -735,6 +885,14 @@ export async function generateVerticalShort(input: {
 				"FFmpeg short output failed the 1080x1920 media contract",
 			);
 		}
+		const audioMastering = measureAudioMastering(partial);
+		truePeakDbtp = audioMastering.true_peak_dbtp;
+		integratedLoudnessLufs = audioMastering.integrated_loudness_lufs;
+		if (truePeakDbtp > -1.0) {
+			throw new Error(
+				`Short audio true peak exceeds -1.0 dBTP ceiling: ${truePeakDbtp} dBTP`,
+			);
+		}
 		fs.moveSync(partial, output, { overwrite: true });
 	} catch (error) {
 		fs.removeSync(partial);
@@ -755,11 +913,17 @@ export async function generateVerticalShort(input: {
 			width: 1080,
 			height: 1920,
 			caption_hook: hook,
+			source_window: storyWindow,
+			audio_true_peak_dbtp: truePeakDbtp,
+			audio_integrated_loudness_lufs: integratedLoudnessLufs,
 			caption_layout: {
 				...hookLayout,
 				lines: captionRows.flatMap((cue) => wrapCaption(cue.text).split("\n")),
 				text_bounds: captionBounds,
-				additional_bounds: [{ x: 80, y: 232, width: 812, height: 116 }],
+				additional_bounds:
+					domain === "humanity_observatory"
+						? []
+						: [{ x: 80, y: 232, width: 812, height: 116 }],
 			},
 			layout_contract: {
 				visual_mode: "jizura_native_1080x1920_full_canvas",

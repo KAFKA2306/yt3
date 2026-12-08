@@ -29,6 +29,7 @@ export function parseHumanityUseCases(value: unknown): HumanityUseCaseId[] {
 }
 
 export const HumanityJizuraPlanSchema = z.object({
+	visual_direction: z.string().min(1).optional(),
 	theme_id: z.enum(["lyricpv", "kinetic", "wa", "horror", "pop", "ballad"]),
 	style_id: z.enum([
 		"noir",
@@ -298,6 +299,12 @@ export const ConfigSchema = z.object({
 		ai_disclosure: z.string(),
 	}),
 	rights_declaration: z.string(),
+	story_contract: z.object({
+		observation_scope: z.array(z.string().min(1)).min(1),
+		required_spine: z.array(z.string().min(1)).min(1),
+		ending_range: z.array(z.string().min(1)).min(1),
+		repetition_to_avoid: z.array(z.string().min(1)).min(1),
+	}),
 	youtube_playlist: z.object({
 		title: z.string(),
 		description: z.string(),

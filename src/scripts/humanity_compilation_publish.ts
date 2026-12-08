@@ -40,9 +40,16 @@ function parseArgs(values: string[]): Args {
 	}
 	for (const key of Object.keys(args)) {
 		if (
-			!["use-case", "date", "count", "mood", "revision", "supersedes"].includes(
-				key,
-			)
+			![
+				"use-case",
+				"date",
+				"count",
+				"mood",
+				"revision",
+				"supersedes",
+				"story-mix",
+				"target-minutes",
+			].includes(key)
 		) {
 			throw new Error(`Unsupported publication option: --${key}`);
 		}
@@ -127,6 +134,7 @@ async function main(): Promise<void> {
 	const useCase = args["use-case"] as string;
 	const mood = args.mood?.trim();
 	const revision = args.revision?.trim();
+	const storyMix = args["story-mix"] === "true";
 	const supersededVideoId = args.supersedes?.trim();
 	if (revision && !/^[a-z0-9][a-z0-9-]{0,31}$/.test(revision))
 		throw new Error("--revision must be a lowercase alphanumeric slug");
@@ -141,7 +149,7 @@ async function main(): Promise<void> {
 		...compileArgs,
 	]);
 
-	const outputName = `${date}-${useCase}${mood ? `-${mood}` : ""}${revision ? `-${revision}` : ""}`;
+	const outputName = `${date}-${storyMix ? "story-mix" : useCase}${mood ? `-${mood}` : ""}${revision ? `-${revision}` : ""}`;
 	const outputDir = path.join(
 		ROOT,
 		"artifacts/humanity_compilations",
@@ -155,6 +163,7 @@ async function main(): Promise<void> {
 	const manifest = readRecord(manifestPath);
 	if (
 		manifest.use_case !== useCase ||
+		Boolean(manifest.story_mix) !== storyMix ||
 		!Array.isArray(manifest.tracks) ||
 		manifest.tracks.length < 2 ||
 		typeof manifest.video_sha256 !== "string"
@@ -166,7 +175,7 @@ async function main(): Promise<void> {
 		? `-${createHash("sha256").update(mood).digest("hex").slice(0, 8)}`
 		: "";
 	const revisionSuffix = revision ? `-${revision}` : "";
-	const runName = `${date}-compilation-${useCase}${runSuffix}${revisionSuffix}`;
+	const runName = `${date}-compilation-${storyMix ? "story-mix" : useCase}${runSuffix}${revisionSuffix}`;
 	const runId = `humanity_observatory/${runName}`;
 	const runDir = path.join(ROOT, "runs/humanity_observatory", runName);
 	fs.ensureDirSync(runDir);
@@ -181,7 +190,10 @@ async function main(): Promise<void> {
 	} else {
 		fs.copyFileSync(videoPath, canonicalVideoPath);
 	}
-	const title = `作業用BGM｜${humanityCompilationLabel(useCase)}オリジナル曲集【人類観測所】`;
+	const title =
+		storyMix && typeof manifest.title === "string"
+			? manifest.title
+			: `作業用BGM｜${humanityCompilationLabel(useCase)}オリジナル曲集【人類観測所】`;
 	const description = fs.readFileSync(
 		path.join(outputDir, "description.txt"),
 		"utf8",
@@ -206,15 +218,28 @@ async function main(): Promise<void> {
 			video_path: canonicalVideoPath,
 			publish_video_path: canonicalVideoPath,
 			publication_asset_type: "compilation",
+			...(storyMix
+				? { thumbnail_path: path.join(outputDir, "thumbnail.jpg") }
+				: {}),
 			metadata: {
 				title,
 				description,
-				tags: ["作業用BGM", "オリジナル曲", "人類観測所"],
+				tags:
+					storyMix && Array.isArray(manifest.tags)
+						? manifest.tags.filter(
+								(tag): tag is string => typeof tag === "string",
+							)
+						: ["作業用BGM", "オリジナル曲", "人類観測所"],
 			},
 		},
 		{ spaces: 2 },
 	);
 	fs.copyFileSync(manifestPath, path.join(runDir, "compilation_manifest.json"));
+	if (storyMix)
+		fs.copyFileSync(
+			path.join(outputDir, "release_metadata.json"),
+			path.join(runDir, "release_metadata.json"),
+		);
 
 	loadYouTubeProfileEnv("humanity");
 	const store = new AssetStore(runId);
@@ -246,15 +271,35 @@ async function main(): Promise<void> {
 			id: [result.youtube.video_id],
 		})
 	).data.items?.[0];
+	const remoteTags = new Set(remote?.snippet?.tags ?? []);
+	const expectedTags =
+		storyMix && Array.isArray(manifest.tags)
+			? manifest.tags.filter((tag): tag is string => typeof tag === "string")
+			: [];
 	if (
 		!remote ||
 		remote.snippet?.channelId !== profile.expectedChannelId ||
 		remote.snippet?.title !== title ||
+		(storyMix && remote.snippet?.description !== description) ||
+		(storyMix && expectedTags.some((tag) => !remoteTags.has(tag))) ||
 		remote.status?.privacyStatus !== "public"
 	) {
 		throw new Error(
 			"YouTube Data API read-back did not verify the public compilation",
 		);
+	}
+	if (storyMix) {
+		const thumbnailAttestation = readRecord(
+			path.join(runDir, "publish/thumbnail_attestation.json"),
+		);
+		if (
+			thumbnailAttestation.video_id !== result.youtube.video_id ||
+			thumbnailAttestation.api_update_status !== "succeeded"
+		) {
+			throw new Error(
+				"Story MIX thumbnail upload has no matching YouTube read-back attestation",
+			);
+		}
 	}
 
 	const publicPlaylistId = playlistId();

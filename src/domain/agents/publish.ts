@@ -422,7 +422,14 @@ export class PublishAgent extends BaseAgent {
 			try {
 				await this.setYouTubeThumbnail(youtube, videoId, thumbnailPath);
 			} catch (error) {
-				if (dancer.source_manifest_path) throw error;
+				if (
+					dancer.source_manifest_path ||
+					state.publication_asset_type === "compilation"
+				) {
+					throw new Error(
+						`YouTube thumbnail upload failed for required publication artwork: ${(error as Error).message}`,
+					);
+				}
 				console.warn(
 					`YouTube thumbnail upload skipped for ${videoId}: ${(error as Error).message}`,
 				);
