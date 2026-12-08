@@ -25,11 +25,20 @@ async function main(videoId: string, runId: string): Promise<void> {
 	const manifestFile = path.join(runDir, "compilation_manifest.json");
 	if (!fs.existsSync(manifestFile))
 		throw new Error(`Compilation manifest is missing for ${runId}`);
-	const manifest = fs.readJsonSync(manifestFile) as { use_case?: string };
+	const manifest = fs.readJsonSync(manifestFile) as {
+		use_case?: string;
+		story_mix?: boolean;
+		title?: string;
+		description?: string;
+		tags?: string[];
+	};
 	if (!manifest.use_case)
 		throw new Error("Compilation manifest has no use_case.");
 	const label = humanityCompilationLabel(manifest.use_case);
-	const title = `作業用BGM｜${label}オリジナル曲集【人類観測所】`;
+	const title =
+		manifest.story_mix && manifest.title
+			? manifest.title
+			: `作業用BGM｜${label}オリジナル曲集【人類観測所】`;
 	const profileName = "humanity" as const;
 	loadYouTubeProfileEnv(profileName);
 	const { profile, auth } = await createYouTubeOAuthClient(profileName);
@@ -47,20 +56,26 @@ async function main(videoId: string, runId: string): Promise<void> {
 			"Target compilation is not public on the expected Humanity channel.",
 		);
 	const oldTitle = current.snippet.title ?? "";
-	const description = (current.snippet.description ?? "").replace(
-		/\bq[1-4]_(?:action_boost|focus_boost|daily_flow|night_reset)\b/g,
-		label,
-	);
-	const tags = [
-		...new Set(
-			(current.snippet.tags ?? []).map((tag) =>
-				tag.replace(
+	const description =
+		manifest.story_mix && manifest.description
+			? manifest.description
+			: (current.snippet.description ?? "").replace(
 					/\bq[1-4]_(?:action_boost|focus_boost|daily_flow|night_reset)\b/g,
 					label,
-				),
-			),
-		),
-	];
+				);
+	const tags =
+		manifest.story_mix && manifest.tags?.length
+			? manifest.tags
+			: [
+					...new Set(
+						(current.snippet.tags ?? []).map((tag) =>
+							tag.replace(
+								/\bq[1-4]_(?:action_boost|focus_boost|daily_flow|night_reset)\b/g,
+								label,
+							),
+						),
+					),
+				];
 	await youtube.videos.update({
 		part: ["snippet"],
 		requestBody: {
@@ -80,6 +95,8 @@ async function main(videoId: string, runId: string): Promise<void> {
 		| undefined;
 	let diagnostics = {
 		title_matches: false,
+		description_matches: false,
+		tags_match: false,
 		remains_public: false,
 		internal_token_present: true,
 	};
@@ -90,6 +107,13 @@ async function main(videoId: string, runId: string): Promise<void> {
 		const returnedText = `${verified?.snippet?.description ?? ""}\n${(verified?.snippet?.tags ?? []).join(" ")}`;
 		diagnostics = {
 			title_matches: verified?.snippet?.title === title,
+			description_matches:
+				!manifest.story_mix || verified?.snippet?.description === description,
+			tags_match:
+				!manifest.story_mix ||
+				(manifest.tags ?? []).every((tag) =>
+					(verified?.snippet?.tags ?? []).includes(tag),
+				),
 			remains_public: verified?.status?.privacyStatus === "public",
 			internal_token_present:
 				/q[1-4]_(?:action_boost|focus_boost|daily_flow|night_reset)/i.test(
@@ -98,6 +122,8 @@ async function main(videoId: string, runId: string): Promise<void> {
 		};
 		if (
 			diagnostics.title_matches &&
+			diagnostics.description_matches &&
+			diagnostics.tags_match &&
 			diagnostics.remains_public &&
 			!diagnostics.internal_token_present
 		)
@@ -106,6 +132,8 @@ async function main(videoId: string, runId: string): Promise<void> {
 	}
 	if (
 		!diagnostics.title_matches ||
+		!diagnostics.description_matches ||
+		!diagnostics.tags_match ||
 		!diagnostics.remains_public ||
 		diagnostics.internal_token_present
 	)

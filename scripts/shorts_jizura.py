@@ -34,15 +34,15 @@ THEMES = {
         "style": "paper",
         "title": "雨晴はうの人類観測所",
         "scheme": {
-            "bg": "#172847", "fg": "#FFFDF8", "sub": "#D7E2F2",
-            "accent": "#A9C8EE", "accent2": "#9EC8F1", "ink": "#FFFDF8",
-            "dim": "#243956", "ghostA": "#A9C8EE", "ghostB": "#9EC8F1",
+            "bg": "#292323", "fg": "#FFF8EC", "sub": "#E7D9CA",
+            "accent": "#F2A65A", "accent2": "#D66A4E", "ink": "#FFF8EC",
+            "dim": "#403536", "ghostA": "#F2A65A", "ghostB": "#D66A4E",
         },
         "scheme_variants": [
-            {"bg": "#172847", "dim": "#243956"},
-            {"bg": "#1A2B46", "dim": "#263854"},
-            {"bg": "#1C2F4C", "dim": "#293D5A"},
-            {"bg": "#182A45", "dim": "#253751"},
+            {"bg": "#292323", "dim": "#403536"},
+            {"bg": "#332727", "dim": "#4B3735"},
+            {"bg": "#382A28", "dim": "#533A35"},
+            {"bg": "#2E2524", "dim": "#483330"},
         ],
         "fx": {"motion": 0.30, "glitch": 0, "chroma": 0.02, "decor": 0.18,
                "density": 0.24, "texture": 0.24, "flash": False, "onTwos": False,
@@ -68,7 +68,7 @@ SHORT_CAPTION_BOUNDS = {"x": 80, "y": 800, "width": 812, "height": 220}
 
 
 def install_short_template(page, topic: str, domain: str) -> None:
-    """Register JIZURA-native short layouts and a persistent safe-zone banner."""
+    """Register JIZURA-native lyric captions and channel-specific visual accents."""
     page.evaluate(
         """({topic,domain}) => {
             const safe = {left:64,right:910,top:220,bottom:1480};
@@ -118,7 +118,7 @@ def install_short_template(page, topic: str, domain: str) -> None:
                     if (plan.H <= plan.W || opt.transparent) return;
                     const scale=opt.scale||1;
                     ctx.save(); ctx.setTransform(scale,0,0,scale,0,0); ctx.globalAlpha=1;
-                    const accent=domain==='humanity_observatory'?'#A9C8EE':domain==='yawa_archive'?'#D9A875':'#71C5E8';
+            const accent=domain==='humanity_observatory'?'#F2A65A':domain==='yawa_archive'?'#D9A875':'#71C5E8';
                     ctx.globalAlpha=0.34;
                     if(domain==='byosan_money') {
                         ctx.strokeStyle='rgba(113,197,232,0.48)'; ctx.lineWidth=2;
@@ -156,12 +156,13 @@ def install_short_template(page, topic: str, domain: str) -> None:
                             ctx.fillStyle=accent; ctx.beginPath(); ctx.arc(x,y,2+(i%3),0,Math.PI*2); ctx.fill();
                         }
                     }
+                    if(domain==='humanity_observatory') { ctx.restore(); return; }
                     ctx.globalAlpha=1;
                     const x=banner.x,y=banner.y,w=banner.w,h=banner.h;
                     const shimmer=0.035*Math.sin(t*1.8);
-                    ctx.fillStyle='rgba(5,15,31,0.94)'; ctx.beginPath(); ctx.roundRect(x,y,w,h,20); ctx.fill();
+                    ctx.fillStyle=domain==='humanity_observatory'?'rgba(41,35,35,0.94)':'rgba(5,15,31,0.94)'; ctx.beginPath(); ctx.roundRect(x,y,w,h,20); ctx.fill();
                     ctx.strokeStyle='rgba(255,255,255,0.22)'; ctx.lineWidth=2; ctx.stroke();
-                    const bannerAccent=domain==='humanity_observatory'?'#A9C8EE':'#FFD36A';
+                    const bannerAccent=domain==='humanity_observatory'?'#F2A65A':'#FFD36A';
                     ctx.fillStyle=bannerAccent; ctx.fillRect(x,y,10,h);
                     ctx.globalAlpha=0.32+shimmer; ctx.fillStyle=bannerAccent; ctx.fillRect(x+18,y+18,5,h-36); ctx.globalAlpha=1;
                     const topicLines=String(topic).split('\\n');
@@ -170,7 +171,7 @@ def install_short_template(page, topic: str, domain: str) -> None:
                     const widest=Math.max(1,...topicLines.map(line=>ctx.measureText(line).width));
                     const topicSize=Math.min(43,790*43/widest);
                     ctx.font=`700 ${topicSize}px sans-serif`; ctx.textAlign='center'; ctx.textBaseline='middle';
-                    ctx.lineJoin='round'; ctx.lineWidth=5; ctx.strokeStyle='rgba(5,15,31,0.95)';
+                    ctx.lineJoin='round'; ctx.lineWidth=5; ctx.strokeStyle=domain==='humanity_observatory'?'rgba(41,35,35,0.95)':'rgba(5,15,31,0.95)';
                     topicLines.forEach((line,index)=>{
                         const lineY=y+h/2+(index-(topicLines.length-1)/2)*topicSize*1.04;
                         ctx.strokeText(line,captionCenter,lineY);
@@ -201,7 +202,8 @@ def import_project(page, project: dict) -> None:
 
 
 def render(source_video: Path, lrc: Path, output: Path, domain: str,
-           topic: str, artist: str, seed: int) -> None:
+           topic: str, artist: str, seed: int,
+           start_seconds: float = 0, duration_seconds: float = 60) -> None:
     if domain not in THEMES:
         raise ValueError(f"unsupported Shorts domain: {domain}")
     if not JIZURA_HTML.is_file() or not JIZURA_VERSION.is_file():
@@ -214,8 +216,8 @@ def render(source_video: Path, lrc: Path, output: Path, domain: str,
     with tempfile.TemporaryDirectory(prefix="yt3-short-audio-") as directory:
         audio = Path(directory) / "short.wav"
         subprocess.run([
-            "ffmpeg", "-y", "-loglevel", "error", "-i", str(source_video),
-            "-map", "0:a:0", "-t", "60", "-ar", "48000", "-ac", "2",
+            "ffmpeg", "-y", "-loglevel", "error", "-ss", str(start_seconds),
+            "-i", str(source_video), "-map", "0:a:0", "-t", str(duration_seconds), "-ar", "48000", "-ac", "2",
             "-c:a", "pcm_s16le", str(audio),
         ], check=True)
         project = {
@@ -315,7 +317,7 @@ def render(source_video: Path, lrc: Path, output: Path, domain: str,
                 download.value.save_as(str(output))
                 saved = page.evaluate("JSON.parse(localStorage.getItem('jizura.project.v1'))")
                 plan_audit = page.evaluate(
-                    """() => {
+                    """({domain}) => {
                         const project=JSON.parse(localStorage.getItem('jizura.project.v1')||'null');
                         const st=J.resolveStyle(project);
                         const plan=J.plan(project,{duration:60});
@@ -325,14 +327,16 @@ def render(source_video: Path, lrc: Path, output: Path, domain: str,
                         if(cuts.some(c=>[...c.text].length>42||/[■█]$|(?:\\.\\.\\.|…|⋯)$/u.test(c.text)||c.enter==='type'||c.start<0||c.end<=c.start)) throw new Error('Short JIZURA plan failed complete-phrase caption checks');
                         const backgrounds=cuts.map(c=>String(st.schemes[c.scheme % st.schemes.length]?.bg||'').toLowerCase());
                         const backgroundSchemeChanges=backgrounds.slice(1).filter((bg,index)=>bg!==backgrounds[index]).length;
-                        const allowedHumanityBackgrounds=['#172847','#1a2b46','#1c2f4c','#182a45'];
+                        const allowedHumanityBackgrounds=['#292323','#332727','#382a28','#2e2524'];
                         if(project.style==='paper'&&(backgrounds.some(bg=>!allowedHumanityBackgrounds.includes(bg))||backgroundSchemeChanges<Math.ceil((backgrounds.length-1)*0.8)))
-                            throw new Error(`Humanity Short requires calm slate background transitions with no pink palette: ${JSON.stringify({backgrounds,backgroundSchemeChanges,schemes:st.schemes.map(s=>s.bg),fx:project.fx})}`);
+                            throw new Error(`Humanity Short requires warm charcoal background transitions without navy: ${JSON.stringify({backgrounds,backgroundSchemeChanges,schemes:st.schemes.map(s=>s.bg),fx:project.fx})}`);
                         return {caption_count:cuts.length,min_phrase_seconds:Math.min(...cuts.map(c=>c.dur)),
                             max_phrase_seconds:Math.max(...cuts.map(c=>c.dur)),topic_safe_zone:{left:64,right:910,top:220,bottom:1480},
                             background_scheme_changes:backgroundSchemeChanges,
-                            text_bounds:{x:80,y:800,width:812,height:220},banner_bounds:{x:80,y:232,width:812,height:116}};
-                    }"""
+                            text_bounds:{x:80,y:800,width:812,height:220},
+                            banner_bounds:domain==='humanity_observatory'?null:{x:80,y:232,width:812,height:116}};
+                    }""",
+                    {"domain": domain},
                 )
             finally:
                 browser.close()
@@ -359,10 +363,10 @@ def render(source_video: Path, lrc: Path, output: Path, domain: str,
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 8:
-        raise SystemExit("usage: shorts_jizura.py SOURCE.mp4 CAPTIONS.lrc OUTPUT.mp4 DOMAIN TOPIC ARTIST SEED")
+    if len(sys.argv) != 10:
+        raise SystemExit("usage: shorts_jizura.py SOURCE.mp4 CAPTIONS.lrc OUTPUT.mp4 DOMAIN TOPIC ARTIST SEED START_SECONDS DURATION_SECONDS")
     try:
         render(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4],
-               sys.argv[5], sys.argv[6], int(sys.argv[7]))
+               sys.argv[5], sys.argv[6], int(sys.argv[7]), float(sys.argv[8]), float(sys.argv[9]))
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
         raise SystemExit(f"SHORTS_JIZURA_RENDER_FAILED: {error}") from error

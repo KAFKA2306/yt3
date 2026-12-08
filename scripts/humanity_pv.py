@@ -167,6 +167,15 @@ def export(
         for key in ("accent", "ghost_a", "ghost_b")
     ):
         raise ValueError("JIZURA palette must use six-digit hex colors")
+    climax_palette = visual["climax_palette"]
+    def is_navy(value: str) -> bool:
+        red, green, blue = (int(value[index:index + 2], 16) for index in (1, 3, 5))
+        return red < 80 and green < 105 and blue > red + 18 and blue > green + 8
+
+    authored_colors = [palette[key] for key in ("accent", "ghost_a", "ghost_b")]
+    authored_colors.extend(climax_palette[key] for key in ("bg", "accent"))
+    if any(is_navy(color) for color in authored_colors):
+        raise ValueError("JIZURA palette uses navy blue; choose a non-navy song palette")
     if not isinstance(visual["rationale"], str) or not visual["rationale"].strip():
         raise ValueError("JIZURA design rationale is missing")
     arc = visual["visual_arc"]
@@ -309,7 +318,10 @@ def export(
                 }""",
                 {
                     "style": saved_project.get("style"),
-                    "base": {"accent": palette["accent"].upper(), "ghostA": palette["ghost_a"].upper(), "ghostB": palette["ghost_b"].upper()},
+                    "base": {"bg": "#292323", "fg": "#FFF8EC", "sub": "#E7D9CA",
+                             "ink": "#292323", "dim": "#403536",
+                             "accent": palette["accent"].upper(), "accent2": palette["ghost_b"].upper(),
+                             "ghostA": palette["ghost_a"].upper(), "ghostB": palette["ghost_b"].upper()},
                     "climax": {"bg": climax_palette["bg"].upper(), "fg": "#FFF8EF", "sub": "#F0D9C3",
                                "accent": climax_palette["accent"].upper(), "accent2": palette["ghost_b"].upper(),
                                "ink": climax_palette["bg"].upper(), "dim": "#A78D9A",
@@ -349,7 +361,7 @@ def export(
                         if(!cut||typeof cut.text!=='string') throw new Error(`JIZURA cut missing for lyric line ${i}`);
                         const special=i===climax, clueLine=i===clue, after=i>climax;
                         const calm=p.mood==='calm';
-                        const layout=special||clueLine?motifLayout:(after||calm?'quote':cut.layout);
+                        const layout=special||clueLine||after?motifLayout:(calm?'quote':cut.layout);
                         const params=layout===motifLayout?motifParams(cut,i):(layout==='quote'&&cut.layout!=='quote'?quoteParams(cut,i):cut.params);
                         const locked={utext:cut.text,layout,
                             enter:special?'assemble':'blur',exit:special?'blur':'drift',hold:'still',
@@ -411,6 +423,14 @@ def export(
             export_ms = round((time.monotonic() - export_started) * 1000)
         finally:
             browser.close()
+    saved_project["yt3_visual_direction"] = visual.get("visual_direction", "")
+    saved_project["yt3_visual_arc"] = visual["visual_arc"]
+    saved_project["yt3_state_changes"] = {
+        "opening": {"line": opening_index, "scheme": 0},
+        "clue": {"line": clue_index, "layout": motif_layout_id, "scheme": 0},
+        "climax": {"line": climax_index, "layout": motif_layout_id, "scheme": 1},
+        "closing": {"layout": motif_layout_id, "scheme": 1, "hold_to_end": True},
+    }
     project_output.write_text(
         json.dumps(saved_project, ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",
@@ -677,6 +697,8 @@ def main(audio: Path, lyrics: Path, visual_path: Path, out: Path) -> None:
                 "sync_delta_seconds": round(abs(probe_duration(video) - probe_duration(audio)), 4),
                 "rationale": visual["rationale"],
                 "visual_arc": visual["visual_arc"],
+                "visual_direction": visual.get("visual_direction", ""),
+                "closing_visual_state": visual["visual_arc"]["transformation"],
                 "visual_holds": visual_holds,
                 "climax_palette": {
                     key: value.upper()
