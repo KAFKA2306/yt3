@@ -35,7 +35,7 @@ Byosan daily publication and the Yawa/Humanity GPU preparation Taskfile entry po
 | `byosan` 非クリエイティブ解析 | `codex` | `gpt-6.1-terra` (`medium`) | 0 MB | `config/domains/byosan_money.yaml` |
 | Layer 2 ブラインド採点 | `agy` | `gemini-4-argon-high` | 0 MB | `src/scripts/benchmark_judge.ts` |
 | `humanity` 楽曲生成 | ローカル GPU | `YuE2` | 排他単発 | `config/music/humanity.yaml` |
-| `yawa` 固定キャスト音声 | ローカル GPU | `Irodori TTS` | 排他単発 | `config/yawa/runtime.yaml` |
+| `yawa` 固定キャスト音声 | ローカル GPU | `Irodori-TTS-v5-Small-MF`（MeanFlow、4 steps、参照音声 + Style Caption） | 排他単発 | `config/yawa/runtime.yaml` |
 | `byosan` ナレーション | ローカル CPU | `VOICEVOX Nemo` | 0 MB | `config/domains/byosan_money.yaml` |
 
 ※ホスト共通の CLI 疎通結果・未対応候補・外部有料 API 判定は `~/.gemini/config/workstation.md` を参照する。
