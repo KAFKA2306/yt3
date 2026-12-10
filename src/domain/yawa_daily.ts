@@ -67,6 +67,7 @@ const RuntimeSchema = z
 				z.object({
 					dir: z.string().min(1),
 					checkpoint: z.string().min(1),
+					revision: z.string().regex(/^[0-9a-f]{40}$/),
 					codec: z.string().min(1),
 					steps: z.number().int().positive(),
 				}),
@@ -119,10 +120,8 @@ const VoiceSchema = z
 	.object({
 		id: z.string().min(1),
 		character_id: z.string().min(1).optional(),
-		caption: z.string().min(1),
-		reference_text: z.string().min(1).optional(),
 	})
-	.passthrough();
+	.strict();
 
 const ProductionSchema = z
 	.object({
@@ -401,60 +400,6 @@ export function assertUnprivileged(
 	}
 }
 
-export type IrodoriCall = {
-	cwd: string;
-	command: string[];
-	env: Record<string, string>;
-};
-
-export function irodoriCall(
-	config: YawaConfig,
-	input: {
-		backendId: string;
-		text: string;
-		caption: string;
-		referenceWav?: string;
-		durationScale?: number;
-		outputWav: string;
-		device?: "cpu" | "cuda";
-	},
-): IrodoriCall {
-	const backend = config.tts.backends[input.backendId];
-	if (!backend) throw new Error(`unknown TTS backend '${input.backendId}'`);
-	return {
-		cwd: backend.dir,
-		command: [
-			"uv",
-			"run",
-			"--frozen",
-			"python",
-			"infer.py",
-			"--hf-checkpoint",
-			backend.checkpoint,
-			"--codec-repo",
-			backend.codec,
-			"--text",
-			input.text,
-			"--caption",
-			input.caption,
-			...(input.referenceWav
-				? ["--ref-wavs", input.referenceWav]
-				: ["--no-ref"]),
-			"--num-steps",
-			String(backend.steps),
-			...(input.durationScale === undefined
-				? []
-				: ["--duration-scale", String(input.durationScale)]),
-			"--output-wav",
-			input.outputWav,
-			...(input.device
-				? ["--model-device", input.device, "--codec-device", input.device]
-				: []),
-		],
-		env: { HF_HOME: config.tts.hf_home },
-	};
-}
-
 export type PreparationAction = "prepare" | "skip_verified";
 export function preparationAction(input: {
 	publishVerified: boolean;
@@ -514,7 +459,9 @@ export function yawaAudit(
 export function sanitizeSpokenText(text: string): string {
 	return text
 		.replace(/【[^】]{1,24}】/g, " ")
-		.replace(/\[[^\]]{1,24}\]/g, " ")
+		.replace(/\[([^\]]{1,80})\]/gu, (tag, content: string) =>
+			/^[\p{Script=Latin}\p{Number}\s,.'’_-]+$/u.test(content) ? tag : " ",
+		)
 		.replace(/\s+/g, " ")
 		.trim();
 }

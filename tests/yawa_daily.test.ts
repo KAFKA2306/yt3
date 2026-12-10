@@ -5,7 +5,6 @@ import {
 	capabilities,
 	castReferencePath,
 	flattenPerformances,
-	irodoriCall,
 	loadYawaCast,
 	loadYawaConfig,
 	preparationAction,
@@ -27,7 +26,7 @@ function draft(overrides: Record<string, unknown> = {}) {
 		title: "雨音の修理工房",
 		description: "閉店後の工房で、二人が小さな音の正体を探す。",
 		tags: ["ASMR", "音声ドラマ"],
-		voices: [{ id: "worker", caption: "明るく、少し掠れた声" }],
+		voices: [{ id: "worker", character_id: "haruka" }],
 		performances: [
 			{
 				voice_id: "worker",
@@ -113,31 +112,22 @@ describe("Yawa creative handoff", () => {
 });
 
 describe("Yawa TTS handoff", () => {
-	test("supports reference-free calls without recording a seed", () => {
-		const call = irodoriCall(config, {
-			backendId: config.tts.backend,
-			text: "今夜は遠回りして帰ろう。",
-			caption: "少し高めで、明るく率直な声。",
-			outputWav: "/tmp/yawa.wav",
-			durationScale: 1.12,
-			device: "cpu",
-		});
-		expect(call.command).toContain("--no-ref");
-		expect(call.command).not.toContain("--seed");
-		expect(call.command).toContain("--duration-scale");
-	});
-
-	test("passes an optional per-work reference", () => {
-		const call = irodoriCall(config, {
-			backendId: config.tts.backend,
-			text: "返事を待っていたんだ。",
-			caption: "乾いた低めの声。",
-			referenceWav: "/tmp/voice.wav",
-			outputWav: "/tmp/yawa.wav",
-		});
-		expect(call.command).toContain("--ref-wavs");
-		expect(call.command).toContain("/tmp/voice.wav");
-		expect(call.command).not.toContain("--no-ref");
+	test("pins the default to v5 Small-MF and uses the fixed cast reference", () => {
+		expect(config.tts.backend).toBe("irodori-v5-small-mf");
+		const backend = config.tts.backends[config.tts.backend];
+		if (!backend) throw new Error("default Yawa TTS backend is missing");
+		expect(backend.checkpoint).toBe("Aratako/Irodori-TTS-v5-Small-MF");
+		expect(backend.revision).toMatch(/^[0-9a-f]{40}$/);
+		expect(backend.steps).toBe(4);
+		expect(castReferencePath(process.cwd(), "haruka")).toEndWith(
+			"data/state/yawa/references/haruka.wav",
+		);
+		expect(() =>
+			ScriptDraftSchema.parse({
+				...draft(),
+				voices: [{ id: "worker", caption: "明るい声" }],
+			}),
+		).toThrow();
 	});
 });
 
@@ -250,6 +240,9 @@ describe("Yawa fixed cast and thumbnail defaults", () => {
 		expect(
 			sanitizeSpokenText("[SE:雨音] 「またあとで読もう」って思ったんだね。"),
 		).toBe("「またあとで読もう」って思ったんだね。");
+		expect(
+			sanitizeSpokenText("[warm, conversational] 返事はあとで大丈夫。"),
+		).toBe("[warm, conversational] 返事はあとで大丈夫。");
 		const narDraft = draft({
 			performances: [
 				{

@@ -12,26 +12,38 @@ from irodori_tts.inference_runtime import (
     download_hf_checkpoint,
     save_wav,
 )
+from irodori_tts.checkpoint import meanflow_supports_voice_caption
 from irodori_tts.text_normalization import normalize_text
 
 
 def check_input(runtime, request, label):
-    if request.seconds is not None and not request.min_seconds <= request.seconds <= request.max_seconds:
+    if request.seconds is not None and (
+        request.seconds < request.min_seconds
+        or (request.max_seconds is not None and request.seconds > request.max_seconds)
+    ):
         raise ValueError(f"{label}: duration must be between {request.min_seconds} and {request.max_seconds} seconds")
-    text = normalize_text(request.text).strip()
+    text = normalize_text(request.text, preserve_tags=True).strip()
     if not text:
         raise ValueError(f"{label}: text became empty after normalization")
     lengths = [
-        ("text", runtime.tokenizer.encode(text).numel(), runtime.default_text_max_len),
+        ("text", runtime.tokenizer.encode(text).numel(), runtime.defaults.max_text_len),
     ]
-    if request.caption:
-        if runtime.caption_tokenizer is None:
+    if request.voice_caption:
+        if not meanflow_supports_voice_caption(runtime.model_cfg, runtime.train_cfg):
             raise ValueError(f"{label}: checkpoint does not accept voice captions")
         lengths.append(
             (
-                "caption",
-                runtime.caption_tokenizer.encode(request.caption.strip()).numel(),
-                runtime.default_caption_max_len,
+                "voice caption",
+                runtime.tokenizer.encode("Voice: " + request.voice_caption.strip()).numel(),
+                runtime.defaults.max_voice_len,
+            )
+        )
+    if request.style_caption:
+        lengths.append(
+            (
+                "style caption",
+                runtime.tokenizer.encode("Style: " + request.style_caption.strip()).numel(),
+                runtime.defaults.max_style_len,
             )
         )
     for name, count, limit in lengths:

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Oneshot single-load batch TTS runner for Yawa Archive (Irodori-TTS-v4.1).
+"""Oneshot single-load batch TTS runner for Yawa Archive (Irodori-TTS v5 Small-MF).
 
 Loads the checkpoint & DACVAE codec ONCE, synthesizes all pending lines in the
 episode (using Ampere bf16 on CUDA + context KV cache), writes 48kHz mono PCM
@@ -20,12 +20,11 @@ sys.path.insert(0, os.getcwd())
 
 import torch
 import torchaudio
+from huggingface_hub import snapshot_download
 from irodori_tts.inference_runtime import (
     InferenceRuntime,
     RuntimeKey,
     SamplingRequest,
-    download_hf_checkpoint,
-    resolve_cfg_scales,
     save_wav,
 )
 
@@ -118,19 +117,26 @@ def main() -> None:
     precision = "bf16" if use_bf16 else "fp32"
 
     t_load = time.time()
-    checkpoint_path = download_hf_checkpoint(str(manifest["hf_checkpoint"]))
+    checkpoint_dir = Path(
+        snapshot_download(
+            repo_id=str(manifest["hf_checkpoint"]),
+            revision=str(manifest["hf_revision"]),
+            allow_patterns=["model.safetensors", "tokenizer/**"],
+        )
+    )
+    checkpoint_path = checkpoint_dir / "model.safetensors"
+    if not checkpoint_path.is_file():
+        raise FileNotFoundError(f"Pinned v5-MF checkpoint is missing: {checkpoint_path}")
     runtime = InferenceRuntime.from_key(
         RuntimeKey(
-            checkpoint=checkpoint_path,
+            checkpoint=str(checkpoint_path),
             model_device=device,
             codec_repo=str(manifest["codec_repo"]),
             model_precision=precision,
             codec_device=device,
-            codec_precision="fp32",
+            codec_precision=precision,
             codec_deterministic_encode=True,
             codec_deterministic_decode=True,
-            compile_model=False,
-            compile_dynamic=False,
         )
     )
     print(
@@ -138,68 +144,22 @@ def main() -> None:
         flush=True,
     )
 
-    num_steps = int(manifest.get("num_steps", 40))
+    num_steps = int(manifest["num_steps"])
     t_gen = time.time()
     for idx, item in enumerate(pending, start=1):
         out_path = Path(item["output_wav"])
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        ref_wav = item.get("reference_wav")
-        no_ref = not bool(ref_wav)
-        caption = item.get("caption")
-        use_speaker = bool(runtime.model_cfg.use_speaker_condition_resolved and not no_ref)
-        cfg_text, cfg_caption, cfg_speaker, _ = resolve_cfg_scales(
-            cfg_guidance_mode="independent",
-            cfg_scale_text=3.0,
-            cfg_scale_caption=3.0,
-            cfg_scale_speaker=5.0,
-            cfg_scale=None,
-            use_caption_condition=bool(
-                runtime.model_cfg.use_caption_condition and caption is not None and str(caption).strip() != ""
-            ),
-            use_speaker_condition=use_speaker,
-        )
+        ref_wav = Path(str(item["reference_wav"]))
+        if not ref_wav.is_file():
+            raise FileNotFoundError(f"Fixed-cast reference audio is missing: {ref_wav}")
+        style = item.get("style_caption")
         req = SamplingRequest(
             text=str(item["text"]),
-            caption=None if caption is None else str(caption),
-            ref_wav=None,
-            ref_wavs=[str(ref_wav)] if ref_wav else None,
-            ref_latent=None,
-            ref_latents=None,
-            ref_embed=None,
-            no_ref=no_ref,
-            ref_normalize_db=-16.0,
-            ref_ensure_max=True,
-            num_candidates=1,
+            style_caption=str(style) if style is not None and str(style).strip() else None,
+            ref_wav=str(ref_wav),
             decode_mode="sequential",
-            seconds=None,
-            duration_scale=float(item.get("duration_scale") or 1.0),
-            max_ref_seconds=None,
-            max_text_len=None,
-            max_caption_len=None,
+            duration_scale=float(item.get("duration_scale", 1.0)),
             num_steps=num_steps,
-            cfg_scale_text=cfg_text,
-            cfg_scale_caption=cfg_caption,
-            cfg_scale_speaker=cfg_speaker,
-            cfg_guidance_mode="independent",
-            cfg_scale=None,
-            cfg_min_t=0.5,
-            cfg_max_t=1.0,
-            truncation_factor=None,
-            rescale_k=None,
-            rescale_sigma=None,
-            context_kv_cache=True,
-            speaker_kv_scale=None,
-            speaker_kv_min_t=None,
-            speaker_kv_max_layers=None,
-            speaker_uncond_mode="mask",
-            seed=None,
-            t_schedule_mode="linear",
-            sway_coeff=-1.0,
-            trim_tail=True,
-            tail_window_size=20,
-            tail_std_threshold=0.05,
-            tail_mean_threshold=-0.1,
-            lora_adapter=None,
         )
         result = runtime.synthesize(req, log_fn=None)
         write_48k_mono_pcm(result.audio, result.sample_rate, out_path)
