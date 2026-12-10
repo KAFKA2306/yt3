@@ -117,7 +117,10 @@ describe("Yawa TTS handoff", () => {
 		const backend = config.tts.backends[config.tts.backend];
 		if (!backend) throw new Error("default Yawa TTS backend is missing");
 		expect(backend.checkpoint).toBe("Aratako/Irodori-TTS-v5-Small-MF");
-		expect(backend.revision).toMatch(/^[0-9a-f]{40}$/);
+		expect(backend.revision).toBe("add78d8687cf8b99808ca79adf2212e1c3ee2aa6");
+		expect(backend.codec_revision).toBe(
+			"47376ee24834d7a05a48ebabfe3cde29b3c5e214",
+		);
 		expect(backend.steps).toBe(4);
 		expect(castReferencePath(process.cwd(), "haruka")).toEndWith(
 			"data/state/yawa/references/haruka.wav",
