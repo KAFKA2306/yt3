@@ -7,6 +7,7 @@ Yawa の既定 TTS として採用。2026-12-11 に固定キャストの参照�
 ## Decision
 
 - `Aratako/Irodori-TTS-v5-Small-MF` を revision `add78d8687cf8b99808ca79adf2212e1c3ee2aa6` に固定し、4-step MeanFlow で動かす。
+- 付属のDACVAEコーデックもrevision `47376ee24834d7a05a48ebabfe3cde29b3c5e214` に固定し、タグ付きスナップショットの重みファイルを直接ロードする。
 - Yawa の固定キャスト参照音声を必須入力とする。v5-MF は Voice Caption に対応しないため、キャストの声は参照音声で決める。
 - `performances[].acting` は日本語の Style Caption として発話全体の調子へ渡す。`performances[].text` は公式タグ形式を保ち、短い英語 delivery tag と `<soft>` / `<slow>` / `<emphasis>` などの範囲タグで局所的な演技を制御する。
 - 各台詞は通常、先頭に2〜3語の delivery tag を1つ置く。演技変化時だけ句読点の直後にタグを追加する。Yawa の既存方針に従い、吸気・吐息・喘ぎの音声タグは使わない。

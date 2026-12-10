@@ -127,11 +127,21 @@ def main() -> None:
     checkpoint_path = checkpoint_dir / "model.safetensors"
     if not checkpoint_path.is_file():
         raise FileNotFoundError(f"Pinned v5-MF checkpoint is missing: {checkpoint_path}")
+    codec_dir = Path(
+        snapshot_download(
+            repo_id=str(manifest["codec_repo"]),
+            revision=str(manifest["codec_revision"]),
+            allow_patterns=["weights.pth"],
+        )
+    )
+    codec_path = codec_dir / "weights.pth"
+    if not codec_path.is_file():
+        raise FileNotFoundError(f"Pinned DACVAE codec is missing: {codec_path}")
     runtime = InferenceRuntime.from_key(
         RuntimeKey(
             checkpoint=str(checkpoint_path),
             model_device=device,
-            codec_repo=str(manifest["codec_repo"]),
+            codec_repo=str(codec_path),
             model_precision=precision,
             codec_device=device,
             codec_precision=precision,
