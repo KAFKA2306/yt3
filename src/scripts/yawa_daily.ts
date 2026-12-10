@@ -21,8 +21,6 @@ import {
 	capabilities,
 	castReferencePath,
 	flattenPerformances,
-	type IrodoriCall,
-	irodoriCall,
 	loadYawaCast,
 	loadYawaConfig,
 	preparationAction,
@@ -371,7 +369,8 @@ function scriptPrompt(
 		"冒頭は t=0 に直接台詞で始め、最初の一文でその場の具体的な出来事や小さな謎を見せます。最初の二つのperformance以内に、何が起きているか分かる物・場所・音と、疑問や予想外の変化を一緒に置きます（例:「閉店したのに、奥の本棚からページをめくる音がする」「この鍵、閉めたはずなのにまた開いてる」）。挨拶・自己紹介・天気や気分だけの導入は入れず、出来事にすぐ反応する短い台詞を続けます。最初の30秒に少なくとも3つの短い視覚cueが置ける台詞密度にします。謎は台詞と状況で具体化し、誇張した引きにしません。",
 		"最初の30秒で、聞き手がこの場所と声のそばに留まりたくなる感覚的な手掛かりを一つ置きます。湯気、紙の音、窓の明かりなど今回固有のものを静かに見せ、物語の終わりまでにその手掛かりが関係や気持ちの変化につながるようにします。説明のための台詞、前置き、足場のない謎、無理な引きや定型の癒やし言葉は足しません。会話の自然さ、声色、間を優先し、映像は静けさから転換時に少し温まり、その後は穏やかに留まります。",
 		seriesPromptBlock,
-		"選んだキャストのidをvoices[].idおよびvoices[].character_idに指定し、voices[].captionにはキャスト正本のvoice_captionを土台にしつつ今回の雰囲気に整えてください。reference_textはキャスト正本のreference_textをそのまま使います。場面ごとの感情の変化はperformances[].actingで自然に付けます。",
+		"Irodori v5の台詞形式: 各performance.textの先頭に2〜3語の英語delivery tagを基本1つ置き、発話全体の基本調子を示します。演技が変わる箇所だけ句読点の直後へ新しいtagを置き、単語の途中には置きません。actingは日本語でStyle Captionに指定し、声の個性は固定参照音声に任せます。吸気・吐息・喘ぎのタグは使いません。",
+		"voices[].idおよびcharacter_idは固定キャストのidを指定します。キャスト正本のvoice_captionとreference_textは人物像と台詞の調子を整える手掛かりにしますが、voices[]には出力しません。声はdata/state/yawa/references/<id>.wavの専用参照音声で固定します。actingは日本語のStyle Captionとして全体の調子を、短い英語タグは本文中の局所的な演技変化を伝えます。",
 		"句末に長く伸びる吸気・吐息や擦れた息音を加えません。親密さは声色の温度や柔らかさ、声の距離・間・反応で表し、reference_textも息音を誇張しません。息を吹きかける・吸い込む・吐き出す演出、性的興奮を目的とする描写・喘ぎ・過度な密着ロールプレイ、18+系スラングや誤認ワード（添い寝・耳舐め等）は台本・タイトル・説明文・タグに一切書きません。",
 		"使えるツール: " +
 			JSON.stringify({
@@ -399,7 +398,7 @@ function scriptPrompt(
 			: []),
 		"titleには採用タイトルをそのまま使い、そのタイトルが予告する場面と人物の魅力を台本で実現してください。",
 		"YouTube技術上限: title 100文字、description 5000 UTF-8 bytes、tags合計500文字。title/descriptionに < > は使えません。",
-		'JSONのみ。title、voices[{id,character_id?,caption,reference_text?}]、production{tts_backend,image_tool?,video?,thumbnail_size?,mix?}を含めます。thumbnail_promptは画像ツール利用時に必須です。performances/chaptersは任意で単独・併用可。各performanceにはtextとvoice_idが必須です。voice_idは必ずvoices内のidをそのまま指定します。kind("dialogue"|"narration")/acting/pause_after_seconds/duration_scaleとdescription/tagsは任意です。',
+		'JSONのみ。title、voices[{id,character_id?}]、production{tts_backend,image_tool?,video?,thumbnail_size?,mix?}を含めます。thumbnail_promptは画像ツール利用時に必須です。performances/chaptersは任意で単独・併用可。各performanceにはtextとvoice_idが必須です。voice_idは必ずvoices内のidをそのまま指定します。kind("dialogue"|"narration")/acting/pause_after_seconds/duration_scaleとdescription/tagsは任意です。text内の角括弧は音声演技用タグとして保持されます。',
 	].join("\n");
 }
 
@@ -448,83 +447,58 @@ function repairOpeningIfNeeded(draft: ScriptDraft): {
 const tokenGuard = `
 import json, sys
 from pathlib import Path
-from huggingface_hub import hf_hub_download
-from safetensors import safe_open
-from transformers import AutoTokenizer
+from huggingface_hub import snapshot_download
+from irodori_tts.checkpoint import (
+    InferenceDefaults, load_tokenizer, read_export_header,
+    read_v5_model_config, split_export_config,
+)
+from irodori_tts.text_normalization import normalize_text
 
-checkpoint_repo, input_file = sys.argv[1:]
-checkpoint = Path(hf_hub_download(checkpoint_repo, filename="model.safetensors"))
-with safe_open(str(checkpoint), framework="pt", device="cpu") as handle:
-    metadata = handle.metadata() or {}
-config = json.loads(metadata["config_json"])
-text_limit = config.get("max_text_len")
-text_limit = text_limit if type(text_limit) is int and text_limit > 0 else 256
-caption_limit = config.get("max_caption_len")
-caption_limit = caption_limit if type(caption_limit) is int and caption_limit > 0 else text_limit
-text_repo = config.get("text_tokenizer_repo") or "sbintuitions/sarashina2.2-0.5b"
-caption_repo = config.get("caption_tokenizer_repo") or text_repo
-text_bos = bool(config.get("text_add_bos", True))
-caption_bos = config.get("caption_add_bos")
-caption_bos = text_bos if caption_bos is None else bool(caption_bos)
-caption_enabled = bool(config.get("use_caption_condition", False))
-
-def load_tokenizer(repo):
-    for candidate in (checkpoint.parent / "tokenizer", checkpoint.parent.parent / "tokenizer"):
-        if (candidate / "tokenizer_config.json").is_file():
-            return AutoTokenizer.from_pretrained(candidate, use_fast=True, trust_remote_code=False)
-    return AutoTokenizer.from_pretrained(repo, use_fast=True, trust_remote_code=False)
-
-text_tokenizer = load_tokenizer(text_repo)
-caption_tokenizer = load_tokenizer(caption_repo) if caption_enabled else None
+checkpoint_repo, revision, input_file = sys.argv[1:]
+snapshot = Path(snapshot_download(
+    repo_id=checkpoint_repo,
+    revision=revision,
+    allow_patterns=["model.safetensors", "tokenizer/*"],
+))
+checkpoint = snapshot / "model.safetensors"
+if not checkpoint.is_file():
+    raise FileNotFoundError(f"Pinned v5-MF checkpoint missing: {checkpoint_repo}@{revision}")
+_, flat_config, _ = read_export_header(checkpoint)
+model_config, inference_config = split_export_config(flat_config)
+model_cfg = read_v5_model_config(model_config)
+tokenizer = load_tokenizer(checkpoint, model_cfg)
+limits = InferenceDefaults.from_train_config(inference_config)
 data = json.loads(Path(input_file).read_text(encoding="utf-8"))
 failures = []
 
-def inspect(kind, label, text, tokenizer, add_bos, limit):
-    count = len(tokenizer.encode(text, add_special_tokens=False)) + int(add_bos)
+def inspect(kind, label, text, limit):
+    count = tokenizer.encode(text).numel()
     if count > limit:
         failures.append({"kind": kind, "label": label, "tokens": count, "limit": limit})
 
 for item in data["texts"]:
-    inspect("text", item["label"], item["text"], text_tokenizer, text_bos, text_limit)
-if caption_tokenizer:
-    for item in data["captions"]:
-        inspect("caption", item["label"], item["text"], caption_tokenizer, caption_bos, caption_limit)
+    inspect("text", item["label"], normalize_text(item["text"], preserve_tags=True).strip(), limits.max_text_len)
+for item in data["styles"]:
+    inspect("style", item["label"], "Style: " + item["text"], limits.max_style_len)
 print(json.dumps({"failures": failures}, ensure_ascii=False))
 `;
 
 function validateTtsInputs(draft: ScriptDraft): void {
 	const backend = config.tts.backends[draft.production.tts_backend];
 	if (!backend) throw new StepFailure("tts-input-check", "unknown TTS backend");
-	const voices = new Map(draft.voices.map((voice) => [voice.id, voice]));
 	const performances = flattenPerformances(draft);
 	const temp = fs.mkdtempSync(path.join(os.tmpdir(), "yawa-token-check-"));
 	const input = path.join(temp, "input.json");
 	fs.writeJsonSync(input, {
-		texts: [
-			...draft.voices.flatMap((voice) =>
-				voice.reference_text
-					? [{ label: `reference ${voice.id}`, text: voice.reference_text }]
-					: [],
-			),
-			...performances.map((item, index) => ({
-				label: `performance ${index + 1}`,
-				text: item.text,
-			})),
-		],
-		captions: [
-			...draft.voices.flatMap((voice) =>
-				voice.reference_text
-					? [{ label: `reference ${voice.id}`, text: voice.caption }]
-					: [],
-			),
-			...performances.map((item, index) => {
-				const voice = voices.get(item.voice_id);
-				return {
-					label: `performance ${index + 1}`,
-					text: [voice?.caption, item.acting].filter(Boolean).join("\n"),
-				};
-			}),
-		],
+		texts: performances.map((item, index) => ({
+			label: `performance ${index + 1}`,
+			text: item.text,
+		})),
+		styles: performances.flatMap((item, index) =>
+			item.acting?.trim()
+				? [{ label: `performance ${index + 1}`, text: item.acting }]
+				: [],
+		),
 	});
 	try {
 		const result = Bun.spawnSync(
@@ -536,6 +510,7 @@ function validateTtsInputs(draft: ScriptDraft): void {
 				"-c",
 				tokenGuard,
 				backend.checkpoint,
+				backend.revision,
 				input,
 			],
 			{
@@ -740,101 +715,25 @@ function generateScript(
 	return draft;
 }
 
-function writeAudioCall(
-	stage: string,
-	call: IrodoriCall,
-	target: string,
-): void {
-	if (fs.existsSync(target)) {
-		assertPlayable(target);
-		return;
-	}
-	const raw = path.join(
-		path.dirname(target),
-		`.${path.basename(target, ".wav")}.${process.pid}.tts.wav`,
-	);
-	const normalized = path.join(
-		path.dirname(target),
-		`.${path.basename(target, ".wav")}.${process.pid}.normalized.wav`,
-	);
-	try {
-		const command = [...call.command];
-		const outputIndex = command.indexOf("--output-wav");
-		if (outputIndex < 0 || !command[outputIndex + 1])
-			throw new StepFailure(stage, "Irodori call has no output path");
-		command[outputIndex + 1] = raw;
-		run(stage, command, { cwd: call.cwd, env: call.env });
-		if (!fs.existsSync(raw))
-			throw new StepFailure(stage, "TTS returned without an output file");
-		assertPlayable(raw);
-		run(`${stage}:format`, [
-			"ffmpeg",
-			"-y",
-			"-loglevel",
-			"error",
-			"-i",
-			raw,
-			"-ar",
-			"48000",
-			"-ac",
-			"1",
-			"-c:a",
-			"pcm_s16le",
-			normalized,
-		]);
-		assertPlayable(normalized);
-		fs.renameSync(normalized, target);
-	} finally {
-		if (fs.existsSync(raw)) fs.removeSync(raw);
-		if (fs.existsSync(normalized)) fs.removeSync(normalized);
-	}
-}
-
 function voiceMap(draft: ScriptDraft): Map<string, VoiceDesign> {
 	return new Map(draft.voices.map((voice) => [voice.id, voice]));
 }
 
-function generateReference(
-	draft: ScriptDraft,
-	voice: VoiceDesign,
-	index: number,
-	device: Device,
-	dir: string,
-): string | undefined {
+function generateReference(voice: VoiceDesign): string {
 	const character = resolveCastCharacter(voice);
-	if (character) {
-		const persistentRef = castReferencePath(ROOT, character.id);
-		fs.ensureDirSync(path.dirname(persistentRef));
-		if (!fs.existsSync(persistentRef)) {
-			const refCall = irodoriCall(config, {
-				backendId: draft.production.tts_backend,
-				text: character.reference_text,
-				caption: character.voice_caption,
-				outputWav: persistentRef,
-				device,
-			});
-			writeAudioCall(`cast-reference:${character.id}`, refCall, persistentRef);
-		} else {
-			assertPlayable(persistentRef);
-		}
-		return persistentRef;
-	}
-	if (!voice.reference_text) return undefined;
-	const refsDir = path.join(dir, "tts", "references");
-	fs.ensureDirSync(refsDir);
-	const output = path.join(
-		refsDir,
-		`voice_${String(index + 1).padStart(3, "0")}.wav`,
-	);
-	const refCall = irodoriCall(config, {
-		backendId: draft.production.tts_backend,
-		text: voice.reference_text,
-		caption: voice.caption,
-		outputWav: output,
-		device,
-	});
-	writeAudioCall(`reference:${voice.id}`, refCall, output);
-	return output;
+	if (!character)
+		throw new StepFailure(
+			"voice-reference",
+			"v5-MF requires a registered fixed-cast reference audio",
+		);
+	const reference = castReferencePath(ROOT, character.id);
+	if (!fs.existsSync(reference))
+		throw new StepFailure(
+			"voice-reference",
+			`missing fixed-cast reference audio for ${character.id}`,
+		);
+	assertPlayable(reference);
+	return reference;
 }
 
 function concatEntry(file: string): string {
@@ -977,12 +876,9 @@ function trimPerformanceBoundarySilence(audioPath: string): boolean {
 function renderAudio(draft: ScriptDraft, dir: string, device: Device): string {
 	const ttsDir = path.join(dir, "tts");
 	fs.ensureDirSync(ttsDir);
-	const references = new Map<string, string | undefined>();
-	draft.voices.forEach((voice, index) => {
-		references.set(
-			voice.id,
-			generateReference(draft, voice, index, device, dir),
-		);
+	const references = new Map<string, string>();
+	draft.voices.forEach((voice) => {
+		references.set(voice.id, generateReference(voice));
 	});
 	const performances = flattenPerformances(draft);
 	const backend = config.tts.backends[draft.production.tts_backend];
@@ -994,8 +890,8 @@ function renderAudio(draft: ScriptDraft, dir: string, device: Device): string {
 	}
 	const batchItems: Array<{
 		text: string;
-		caption: string;
-		reference_wav?: string;
+		style_caption?: string;
+		reference_wav: string;
 		duration_scale?: number;
 		output_wav: string;
 	}> = [];
@@ -1018,13 +914,16 @@ function renderAudio(draft: ScriptDraft, dir: string, device: Device): string {
 				`performance ${index + 1} has no spoken text after removing stage tags`,
 			);
 		}
-		const caption = [voice.caption, performance.acting]
-			.filter(Boolean)
-			.join("\n");
+		const referenceWav = references.get(performance.voice_id);
+		if (!referenceWav)
+			throw new StepFailure(
+				"voice-reference",
+				`missing reference audio for ${performance.voice_id}`,
+			);
 		batchItems.push({
 			text: spokenText,
-			caption,
-			reference_wav: references.get(performance.voice_id),
+			style_caption: performance.acting?.trim() || undefined,
+			reference_wav: referenceWav,
 			duration_scale: performance.duration_scale,
 			output_wav: output,
 		});
@@ -1045,6 +944,7 @@ function renderAudio(draft: ScriptDraft, dir: string, device: Device): string {
 	const manifestPath = path.join(ttsDir, "batch_manifest.json");
 	writeJsonAtomic(manifestPath, {
 		hf_checkpoint: backend.checkpoint,
+		hf_revision: backend.revision,
 		codec_repo: backend.codec,
 		num_steps: backend.steps,
 		device,
