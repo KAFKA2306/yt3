@@ -946,6 +946,7 @@ function renderAudio(draft: ScriptDraft, dir: string, device: Device): string {
 		hf_checkpoint: backend.checkpoint,
 		hf_revision: backend.revision,
 		codec_repo: backend.codec,
+		codec_revision: backend.codec_revision,
 		num_steps: backend.steps,
 		device,
 		items: batchItems,

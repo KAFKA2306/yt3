@@ -69,6 +69,7 @@ const RuntimeSchema = z
 					checkpoint: z.string().min(1),
 					revision: z.string().regex(/^[0-9a-f]{40}$/),
 					codec: z.string().min(1),
+					codec_revision: z.string().regex(/^[0-9a-f]{40}$/),
 					steps: z.number().int().positive(),
 				}),
 			),
