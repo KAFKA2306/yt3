@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Oneshot single-load batch TTS runner for Yawa Archive (Irodori-TTS v5 Small-MF).
+"""Oneshot single-load batch TTS runner for Yawa Archive (Irodori-TTS v5).
 
 Loads the checkpoint & DACVAE codec ONCE, synthesizes all pending lines in the
 episode (using Ampere bf16 on CUDA + context KV cache), writes 48kHz mono PCM
@@ -117,16 +117,30 @@ def main() -> None:
     precision = "bf16" if use_bf16 else "fp32"
 
     t_load = time.time()
+    checkpoint_source = str(manifest["hf_checkpoint"]).strip().strip("/")
+    checkpoint_parts = checkpoint_source.split("/")
+    if len(checkpoint_parts) == 2:
+        checkpoint_relative = Path("model.safetensors")
+        allow_patterns = ["model.safetensors", "tokenizer/*"]
+    elif len(checkpoint_parts) == 3:
+        checkpoint_relative = Path(checkpoint_parts[2]) / "model.safetensors"
+        allow_patterns = [
+            checkpoint_relative.as_posix(),
+            f"{checkpoint_parts[2]}/tokenizer/*",
+            "tokenizer/*",
+        ]
+    else:
+        raise ValueError("hf_checkpoint must be owner/repo or owner/repo/subfolder")
     checkpoint_dir = Path(
         snapshot_download(
-            repo_id=str(manifest["hf_checkpoint"]),
+            repo_id="/".join(checkpoint_parts[:2]),
             revision=str(manifest["hf_revision"]),
-            allow_patterns=["model.safetensors", "tokenizer/**"],
+            allow_patterns=allow_patterns,
         )
     )
-    checkpoint_path = checkpoint_dir / "model.safetensors"
+    checkpoint_path = checkpoint_dir / checkpoint_relative
     if not checkpoint_path.is_file():
-        raise FileNotFoundError(f"Pinned v5-MF checkpoint is missing: {checkpoint_path}")
+        raise FileNotFoundError(f"Pinned checkpoint is missing: {checkpoint_path}")
     codec_dir = Path(
         snapshot_download(
             repo_id=str(manifest["codec_repo"]),
@@ -159,14 +173,20 @@ def main() -> None:
     for idx, item in enumerate(pending, start=1):
         out_path = Path(item["output_wav"])
         out_path.parent.mkdir(parents=True, exist_ok=True)
-        ref_wav = Path(str(item["reference_wav"]))
-        if not ref_wav.is_file():
+        ref_value = item.get("reference_wav")
+        voice_value = item.get("voice_caption")
+        ref_wav = Path(str(ref_value)) if ref_value is not None else None
+        voice_caption = str(voice_value).strip() if voice_value is not None else ""
+        if bool(ref_wav) == bool(voice_caption):
+            raise ValueError("Each item must provide exactly one of reference_wav or voice_caption")
+        if ref_wav is not None and not ref_wav.is_file():
             raise FileNotFoundError(f"Fixed-cast reference audio is missing: {ref_wav}")
         style = item.get("style_caption")
         req = SamplingRequest(
             text=str(item["text"]),
+            voice_caption=voice_caption or None,
             style_caption=str(style) if style is not None and str(style).strip() else None,
-            ref_wav=str(ref_wav),
+            ref_wav=str(ref_wav) if ref_wav is not None else None,
             decode_mode="sequential",
             duration_scale=float(item.get("duration_scale", 1.0)),
             num_steps=num_steps,

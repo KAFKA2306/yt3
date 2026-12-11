@@ -24,7 +24,7 @@ YT3（`byosan` / `yawa` / `humanity`）固有のモデル配分と GPU 排他運
 1. **共通 GPU 排他ロック（`~/.cache/yt3-gpu.lock`）**: `systemd/yt3-yawa-daily.service`（Irodori TTS）と `systemd/yt3-humanity-music.service`（YuE2）は共通ロックを `flock` で取得し、単発起動・即解放で VRAM 競合を防ぐ。
 2. **CPU / 0-VRAM 分離**: `byosan` の音声は CPU 版 `VOICEVOX Nemo`（port 50121）、3 チャンネルのテキスト執筆・タイトル・L2 ブラインド採点は VRAM 0MB のサブスク CLI（`agy` / `codex`）を使う。
 
-Byosan daily publication and the Yawa/Humanity GPU preparation Taskfile entry points and daily services use `scripts/run_with_gpu_exclusive.sh`: it holds the shared lock, stops `local-llm.service`, verifies actual free VRAM with `nvidia-smi`, runs the task only above `YT3_MIN_FREE_VRAM_MIB`, and leaves the model stopped afterward. Nested Taskfile wrappers reuse the outer lock and admission decision. Humanity's configured 9,000 MiB floor matches `config/music/humanity.yaml`; Yawa uses the same conservative admission floor. Irodori's peak allocation has not been measured separately, so the Yawa floor is an admission guard rather than a measured model minimum.
+Byosan daily publication and the Yawa/Humanity GPU preparation Taskfile entry points and daily services use `scripts/run_with_gpu_exclusive.sh`: it holds the shared lock, stops `local-llm.service`, verifies actual free VRAM with `nvidia-smi`, runs the task only above `YT3_MIN_FREE_VRAM_MIB`, and leaves the model stopped afterward. Nested Taskfile wrappers reuse the outer lock and admission decision. Humanity's configured 9,000 MiB floor matches `config/music/humanity.yaml`; Yawa uses the same conservative admission floor. Irodori v5 Small-MF remains the Yawa production route; INT8 is registered for short voice-design auditions only. Neither full Yawa batch execution with INT8 nor audition quality by listening has been evaluated.
 
 ## 2. YT3 固有ルート（`config/model_routing.yaml` 連動）
 
@@ -35,7 +35,7 @@ Byosan daily publication and the Yawa/Humanity GPU preparation Taskfile entry po
 | `byosan` 非クリエイティブ解析 | `codex` | `gpt-6.1-terra` (`medium`) | 0 MB | `config/domains/byosan_money.yaml` |
 | Layer 2 ブラインド採点 | `agy` | `gemini-4-argon-high` | 0 MB | `src/scripts/benchmark_judge.ts` |
 | `humanity` 楽曲生成 | ローカル GPU | `YuE2` | 排他単発 | `config/music/humanity.yaml` |
-| `yawa` 固定キャスト音声 | ローカル GPU | `Irodori-TTS-v5-Small-MF`（MeanFlow、4 steps、参照音声 + Style Caption） | 排他単発 | `config/yawa/runtime.yaml` |
+| `yawa` 固定キャスト音声 | ローカル GPU | `Irodori-TTS-v5-Small-MF`（4-step、参照音声 + Style Caption） | 排他単発 | `config/yawa/runtime.yaml` |
 | `byosan` ナレーション | ローカル CPU | `VOICEVOX Nemo` | 0 MB | `config/domains/byosan_money.yaml` |
 
 ※ホスト共通の CLI 疎通結果・未対応候補・外部有料 API 判定は `~/.gemini/config/workstation.md` を参照する。
