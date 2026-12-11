@@ -26,7 +26,7 @@
 - `0042-destructive-command-harness.md`: 破壊的コマンドの安全ハーネス
 - `0043-byosan-money-zero-trust-source-policy.md`: 秒算マネーのZero-Trust情報源ポリシー
 - `0045-humanity-music-video-release-gate.md`: 人類観測所の音楽動画の公開ゲート
-- `0046-irodori-tts-v5-small-mf.md`: Yawa の Irodori-TTS v5 Small-MF
+- `0046-irodori-tts-v5-small-mf.md`: Yawa の Irodori-TTS v5 Small-MF（INT8声質探索を含む）
 - `0047-zero-trust-artifact-attestation-and-provenance-chain.md`: Artifact attestation と provenance chain
 
 ## Rule

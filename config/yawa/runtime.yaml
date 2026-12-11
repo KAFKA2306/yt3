@@ -5,6 +5,7 @@ tts:
   hf_home: /home/kafka/.cache/hf-yawa
   backends:
     irodori-v5-small-mf: {dir: /home/kafka/2511youtuber/v3/yt3/sandbox/Irodori-TTS-v4.1, checkpoint: Aratako/Irodori-TTS-v5-Small-MF, revision: add78d8687cf8b99808ca79adf2212e1c3ee2aa6, codec: Aratako/Semantic-DACVAE-Japanese-32dim, codec_revision: 47376ee24834d7a05a48ebabfe3cde29b3c5e214, steps: 4}
+    irodori-v5-small-int8: {dir: /home/kafka/2511youtuber/v3/yt3/sandbox/Irodori-TTS-v4.1, checkpoint: Aratako/Irodori-TTS-v5-Small-Quantized/int8-weight-only, revision: 7d55569c9b1c54fc2713a4cf93e8d7d21187b3f1, codec: Aratako/Semantic-DACVAE-Japanese-32dim, codec_revision: 47376ee24834d7a05a48ebabfe3cde29b3c5e214, steps: 40}
 image_tools:
   codex-imagegen: {command: codex-imagegen, size: 1536x1024, sizes: [1024x1024, 1536x1024, 1024x1536, 1280x640, 3840x2160]}
 video: {file: video.mp4, width: 1920, height: 1080, fps: 24, audio_bitrate: 192k}
