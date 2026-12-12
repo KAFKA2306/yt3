@@ -23,5 +23,12 @@ jobs:
     - name: Install dependencies from lockfile
       run: bun ci
 
+    - name: Ensure FFmpeg is available for media tests
+      run: |
+        if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+        fi
+
     - name: PR merge gate
       run: bun run check:merge
