@@ -193,6 +193,7 @@ export function selectByosanStoryAngle(input: FeatureDraftInput): {
 				"比較に使う数字は、同じ指標・期間・定義で本文と照合します。同じ指標の数値が記事内で食い違う場合、その値を芯にした企画を選ばず、別記事の逆説を優先します。選んだangle、hook、answer、early_clue、payoff、beatsのどこにも、記事の誤記や食い違いを持ち込みません。",
 				"1〜3記事を選び、共通する問いをangleにまとめます。hookは冒頭10〜15秒で見せる具体的な逆説、answerはその場で出す短い答え、early_clueは冒頭に置き終盤で意味がつながる数字または細部、payoffは最後に解ける構造、beatsは問いから答え、具体例、比喩、回収へ進む順です。候補にない数字や因果を作らず、選んだ記事URLだけを返します。",
 				"angle、hook、answer、early_clue、payoff、beatsも公開脚本の設計です。記事の紹介や制作メモを入れず、注釈、否定形の予防線、言い訳、限界説明を書きません。「〜とは言えない」「〜とは限らない」「答えにならない」の形を避け、観測された数字と仕組みを短く言い切ります。事実の差を示す自然な対比は使えます。",
+				"公開用のangle、hook、answer、early_clue、payoff、beatsに、候補記事の媒体名・出典名・issuer名を入れません。FactSetのような集計元への帰属は、選択URLと内部のsource metadataに保持し、公開文では期間・対象・数値・仕組みを直接述べます。",
 				"answerは記事が示す主体の判断を直接書きます。『投資家は利益予想を楽観的すぎると警戒している』のように言い切り、『実現しないかもしれない』『可能性がある』などの仮定や予防線は入れません。",
 				rejectedAngle,
 				input.subject ? `依頼題材: ${input.subject}` : "",
