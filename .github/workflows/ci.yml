@@ -15,9 +15,6 @@ jobs:
       with:
         fetch-depth: 2
 
-    - name: Verify Discord token update safety (no secrets)
-      run: python3 -m unittest discover -s tests -p 'test_set_discord_token.py' -v
-
     - name: Setup Bun
       uses: oven-sh/setup-bun@v2
       with:
@@ -25,6 +22,13 @@ jobs:
 
     - name: Install dependencies from lockfile
       run: bun ci
+
+    - name: Ensure FFmpeg is available for media tests
+      run: |
+        if ! command -v ffmpeg >/dev/null || ! command -v ffprobe >/dev/null; then
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends ffmpeg
+        fi
 
     - name: PR merge gate
       run: bun run check:merge

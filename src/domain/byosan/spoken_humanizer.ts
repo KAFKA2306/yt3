@@ -531,9 +531,7 @@ export function humanizeByosanDraft(
 			]),
 		]),
 	];
-	assertSpeakableLines(
-		segments.map(({ index, text }) => ({ index, text })),
-	);
+	assertSpeakableLines(segments.map(({ text }, index) => ({ index, text })));
 	assertForecastPhrasesSupported(
 		draft.claims,
 		publicLines.map(({ text }) => text).join(" "),

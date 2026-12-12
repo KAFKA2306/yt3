@@ -116,7 +116,9 @@ describe("Yawa TTS handoff", () => {
 		expect(config.tts.backend).toBe("irodori-v5-small-int8");
 		const backend = config.tts.backends[config.tts.backend];
 		if (!backend) throw new Error("default Yawa TTS backend is missing");
-		expect(backend.checkpoint).toBe("Aratako/Irodori-TTS-v5-Small-Quantized/int8-weight-only");
+		expect(backend.checkpoint).toBe(
+			"Aratako/Irodori-TTS-v5-Small-Quantized/int8-weight-only",
+		);
 		expect(backend.revision).toBe("7d55569c9b1c54fc2713a4cf93e8d7d21187b3f1");
 		expect(backend.codec_revision).toBe(
 			"47376ee24834d7a05a48ebabfe3cde29b3c5e214",
