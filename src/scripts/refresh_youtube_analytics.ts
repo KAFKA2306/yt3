@@ -18,6 +18,28 @@ import {
 } from "./ingest_youtube_reporting_reach.js";
 
 const DEFAULT_DB_FILE = "db/evolution.db";
+const REACH_REQUIRED_SCOPE =
+	"https://www.googleapis.com/auth/yt-analytics.readonly";
+
+export type ReachSkipReason = "insufficient_scope" | "job_not_configured";
+
+export function classifyReachSkipReason(
+	error: unknown,
+): ReachSkipReason | null {
+	const detail = error instanceof Error ? error.message : String(error ?? "");
+	if (
+		/insufficient authentication scopes|ACCESS_TOKEN_SCOPE_INSUFFICIENT|insufficientPermissions/i.test(
+			detail,
+		)
+	) {
+		return "insufficient_scope";
+	}
+	if (/No active channel_reach_basic_a1 job for /i.test(detail)) {
+		return "job_not_configured";
+	}
+	return null;
+}
+
 export function purgeAnalyticsPastAuthorizationDeadline(
 	db: Database,
 	baseDir = process.cwd(),
@@ -82,18 +104,41 @@ async function main() {
 			`YouTube Analytics refresh failed with exit code ${exitCode}`,
 		);
 	}
+	const reachOk: string[] = [];
+	const reachSkipped: Array<{ profile: string; reason: ReachSkipReason }> = [];
 	const reachFailures: string[] = [];
 	for (const profile of ["byosan", "yawa", "humanity"] as const) {
 		try {
 			await ingestReachReports(profile);
+			reachOk.push(profile);
 		} catch (error) {
 			const detail = error instanceof Error ? error.message : String(error);
-			reachFailures.push(`${profile}: ${detail}`);
-			console.error(
-				`[REACH_API_UNAVAILABLE] profile=${profile} error=${detail}`,
-			);
+			const skipReason = classifyReachSkipReason(error);
+			if (skipReason === "insufficient_scope") {
+				reachSkipped.push({ profile, reason: skipReason });
+				console.warn(
+					`[REACH_SKIPPED_INSUFFICIENT_SCOPE] profile=${profile} required_scope=${REACH_REQUIRED_SCOPE} action="task auth PROFILE=${profile} && task analytics:reach:setup PROFILE=${profile}" detail=${detail}`,
+				);
+			} else if (skipReason === "job_not_configured") {
+				reachSkipped.push({ profile, reason: skipReason });
+				console.warn(
+					`[REACH_SKIPPED_JOB_NOT_CONFIGURED] profile=${profile} action="task analytics:reach:setup PROFILE=${profile}" detail=${detail}`,
+				);
+			} else {
+				reachFailures.push(`${profile}: ${detail}`);
+				console.error(
+					`[REACH_API_UNAVAILABLE] profile=${profile} error=${detail}`,
+				);
+			}
 		}
 	}
+	console.log(
+		`YouTube Reporting reach summary: ok=${reachOk.length} skipped=${reachSkipped.length} failed=${reachFailures.length}${
+			reachSkipped.length > 0
+				? ` skipped_profiles=${reachSkipped.map((entry) => `${entry.profile}:${entry.reason}`).join(",")}`
+				: ""
+		}`,
+	);
 	const summary = writeByosanPerformanceSummary();
 	const feedbackSummaries = writePerformanceFeedbackSummaries();
 	console.log(

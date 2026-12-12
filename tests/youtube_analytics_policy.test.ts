@@ -2,8 +2,12 @@ import { Database } from "bun:sqlite";
 import { afterEach, describe, expect, test } from "bun:test";
 import path from "node:path";
 import fs from "fs-extra";
+import { hasFinalizedNoDataEvidence } from "../src/scripts/ingest_youtube_analytics.js";
 import { ensureReachAnalyticsTables } from "../src/scripts/ingest_youtube_reporting_reach.js";
-import { purgeAnalyticsPastAuthorizationDeadline } from "../src/scripts/refresh_youtube_analytics.js";
+import {
+	classifyReachSkipReason,
+	purgeAnalyticsPastAuthorizationDeadline,
+} from "../src/scripts/refresh_youtube_analytics.js";
 
 const tempRoots: string[] = [];
 
@@ -179,5 +183,60 @@ describe("YouTube Analytics 30-day storage boundary", () => {
 		} finally {
 			db.close();
 		}
+	});
+});
+
+describe("YouTube Reporting reach skip classification", () => {
+	test("distinguishes missing scope and missing job from unexpected errors", () => {
+		expect(
+			classifyReachSkipReason(
+				new Error("Request had insufficient authentication scopes."),
+			),
+		).toBe("insufficient_scope");
+		expect(
+			classifyReachSkipReason(
+				new Error(
+					"No active channel_reach_basic_a1 job for byosan; run task analytics:reach:setup PROFILE=byosan first",
+				),
+			),
+		).toBe("job_not_configured");
+		expect(
+			classifyReachSkipReason(new Error("Internal Server Error (500)")),
+		).toBeNull();
+	});
+});
+
+describe("YouTube Analytics finalized no-data cache", () => {
+	test("skips empty windows checked at least 7 days after window end and rechecks recent ones", () => {
+		const root = path.join(
+			process.cwd(),
+			"tests",
+			`.tmp-analytics-nodata-${Date.now()}`,
+		);
+		tempRoots.push(root);
+		const analyticsDir = path.join(root, "analytics");
+		fs.ensureDirSync(analyticsDir);
+		fs.writeJsonSync(path.join(analyticsDir, "published_day.json"), {
+			retrieved_at: "2026-12-10T00:00:00.000Z",
+			query: { endDate: "2026-11-20" },
+			response: { rows: [] },
+		});
+		fs.writeJsonSync(path.join(analyticsDir, "first_7d.json"), {
+			retrieved_at: "2026-12-10T00:00:00.000Z",
+			query: { endDate: "2026-12-08" },
+			response: { rows: [] },
+		});
+		expect(
+			hasFinalizedNoDataEvidence(root, {
+				name: "published_day",
+				endDate: "2026-11-20",
+			}),
+		).toBe(true);
+		expect(
+			hasFinalizedNoDataEvidence(root, {
+				name: "first_7d",
+				endDate: "2026-12-08",
+			}),
+		).toBe(false);
 	});
 });
