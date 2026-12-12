@@ -1,6 +1,6 @@
 run: {bucket: yawa_archive, name_prefix: yawa-}
 tts:
-  backend: irodori-v5-small-mf
+  backend: irodori-v5-small-int8
   device: cuda
   hf_home: /home/kafka/.cache/hf-yawa
   backends:
