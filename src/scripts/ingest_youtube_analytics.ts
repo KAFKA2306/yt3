@@ -122,6 +122,35 @@ export function eligibleWindows(
 	return windows;
 }
 
+const NO_DATA_SETTLE_DAYS = 7;
+
+export function hasFinalizedNoDataEvidence(
+	runDir: string,
+	window: { name: AnalyticsWindow; endDate: string },
+	settleDays = NO_DATA_SETTLE_DAYS,
+): boolean {
+	const rawPath = path.join(runDir, "analytics", `${window.name}.json`);
+	if (!fs.existsSync(rawPath)) return false;
+	try {
+		const raw = fs.readJsonSync(rawPath) as {
+			retrieved_at?: unknown;
+			query?: { endDate?: unknown };
+			response?: { rows?: unknown };
+		};
+		if (raw.query?.endDate !== window.endDate) return false;
+		if (!Array.isArray(raw.response?.rows) || raw.response.rows.length > 0)
+			return false;
+		if (typeof raw.retrieved_at !== "string") return false;
+		const retrievedMs = Date.parse(raw.retrieved_at);
+		const windowEndMs = Date.parse(`${window.endDate}T23:59:59.999Z`);
+		if (!Number.isFinite(retrievedMs) || !Number.isFinite(windowEndMs))
+			return false;
+		return retrievedMs - windowEndMs >= settleDays * 86_400_000;
+	} catch {
+		return false;
+	}
+}
+
 export function discoverVideos(baseDir = process.cwd()): PublishedVideo[] {
 	const videos: PublishedVideo[] = [];
 	const runsDir = path.join(baseDir, "runs");
@@ -255,6 +284,25 @@ async function fetchAnalytics(
 		filters: `video==${videoId}`,
 	};
 	const response = await youtubeAnalytics.reports.query(query);
+	const row = response.data.rows?.[0];
+	if (!row) {
+		// The API omits rows when a query has no data. Preserve the raw primary
+		// response without firing 3 extra secondary queries or inventing zeroes.
+		const analyticsDir = path.join(runDir, "analytics");
+		fs.ensureDirSync(analyticsDir);
+		fs.writeJsonSync(
+			path.join(analyticsDir, `${window.name}.json`),
+			{
+				source: "YouTube Analytics API reports.query",
+				retrieved_at: new Date().toISOString(),
+				episode_id: runId,
+				query,
+				response: response.data,
+			},
+			{ spaces: 2 },
+		);
+		return null;
+	}
 	const cardMetricsQuery = buildCardMetricsQuery({
 		channelId,
 		videoId,
@@ -338,10 +386,6 @@ async function fetchAnalytics(
 		spaces: 2,
 	});
 
-	const row = response.data.rows?.[0];
-	// The API omits rows when a query has no data. Keep the raw response above
-	// and recheck on a later refresh instead of inventing zero-valued metrics.
-	if (!row) return null;
 	return {
 		episode_id: runId,
 		video_id: videoId,
@@ -583,7 +627,11 @@ async function main() {
 			if (video.bucket === "daily_pulse") continue;
 			const pendingWindows = force
 				? windows
-				: windows.filter((w) => !hasCachedWindow.get(video.videoId, w.name));
+				: windows.filter(
+						(w) =>
+							!hasCachedWindow.get(video.videoId, w.name) &&
+							!hasFinalizedNoDataEvidence(video.runDir, w),
+					);
 			cachedWindowsSkipped += windows.length - pendingWindows.length;
 			if (pendingWindows.length === 0) continue;
 			const profile = getAnalyticsProfileForBucket(video.bucket);
