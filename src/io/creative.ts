@@ -160,8 +160,14 @@ function invokeCodexStructured<T>(
 		);
 		if (result.error) throw result.error;
 		if (result.status !== 0) {
+			const termination =
+				result.signal != null
+					? `terminated by signal ${result.signal}`
+					: result.status == null
+						? "terminated without an exit status"
+						: `exited ${result.status}`;
 			throw new Error(
-				`Codex ${input.name} exited ${result.status ?? "without an exit code"}: ${result.stderr.trim().slice(-2000)}`,
+				`Codex ${input.name} ${termination}: ${result.stderr.trim().slice(-2000)}`,
 			);
 		}
 		if (!fs.existsSync(outputPath)) {
