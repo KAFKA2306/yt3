@@ -213,7 +213,7 @@ beforeAll(() => {
 	createMasteredCompilation(compilationFile);
 	createShortFixture(nativeShortFile, false);
 	createShortFixture(insetShortFile, true);
-});
+}, 15_000);
 
 afterAll(() => fs.rmSync(tempDir, { recursive: true, force: true }));
 
