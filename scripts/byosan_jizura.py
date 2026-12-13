@@ -208,6 +208,8 @@ def render(audio: Path, timeline_path: Path, output: Path) -> None:
                 }
             )
             saved_project["includeAudio"] = False
+            # Keep the two-act palette pivot feasible as cue count grows.
+            saved_project["fx"]["bgSwitch"] = 0.5 / max(1, len(timeline["segments"]))
             saved_project["colors"] = {**saved_project.get("colors", {}), **PALETTE}
             saved_project["timing"] = {
                 "bpm": 0,
