@@ -207,6 +207,19 @@ async function main(): Promise<void> {
 	) {
 		throw new Error(`Existing compilation run state conflicts with ${runId}`);
 	}
+	loadYouTubeProfileEnv("humanity");
+	const { profile, auth } = await createYouTubeOAuthClient("humanity");
+	await assertYouTubeChannelMatchesProfile(auth, profile);
+	const youtube = google.youtube({ version: "v3", auth });
+	const channelStatusRes = await youtube.channels.list({
+		mine: true,
+		part: ["status"],
+		maxResults: 1,
+	});
+	const longUploadsStatus =
+		channelStatusRes.data.items?.[0]?.status?.longUploadsStatus ?? "unknown";
+	const customThumbnailAllowed = longUploadsStatus.toLowerCase() === "allowed";
+
 	fs.writeJsonSync(
 		statePath,
 		{
@@ -218,7 +231,7 @@ async function main(): Promise<void> {
 			video_path: canonicalVideoPath,
 			publish_video_path: canonicalVideoPath,
 			publication_asset_type: "compilation",
-			...(storyMix
+			...(storyMix && customThumbnailAllowed
 				? { thumbnail_path: path.join(outputDir, "thumbnail.jpg") }
 				: {}),
 			metadata: {
@@ -241,7 +254,6 @@ async function main(): Promise<void> {
 			path.join(runDir, "release_metadata.json"),
 		);
 
-	loadYouTubeProfileEnv("humanity");
 	const store = new AssetStore(runId);
 	const state = store.loadState() as AgentState;
 	const result = await new PublishAgent(store).run(state);
@@ -262,9 +274,6 @@ async function main(): Promise<void> {
 		);
 	}
 
-	const { profile, auth } = await createYouTubeOAuthClient("humanity");
-	await assertYouTubeChannelMatchesProfile(auth, profile);
-	const youtube = google.youtube({ version: "v3", auth });
 	const remote = (
 		await youtube.videos.list({
 			part: ["snippet", "status"],
@@ -289,15 +298,32 @@ async function main(): Promise<void> {
 		);
 	}
 	if (storyMix) {
-		const thumbnailAttestation = readRecord(
-			path.join(runDir, "publish/thumbnail_attestation.json"),
+		const thumbAttPath = path.join(
+			runDir,
+			"publish/thumbnail_attestation.json",
 		);
-		if (
-			thumbnailAttestation.video_id !== result.youtube.video_id ||
-			thumbnailAttestation.api_update_status !== "succeeded"
-		) {
-			throw new Error(
-				"Story MIX thumbnail upload has no matching YouTube read-back attestation",
+		if (customThumbnailAllowed) {
+			const thumbnailAttestation = readRecord(thumbAttPath);
+			if (
+				thumbnailAttestation.video_id !== result.youtube.video_id ||
+				thumbnailAttestation.api_update_status !== "succeeded"
+			) {
+				throw new Error(
+					"Story MIX thumbnail upload has no matching YouTube read-back attestation",
+				);
+			}
+		} else {
+			fs.writeJsonSync(
+				thumbAttPath,
+				{
+					video_id: result.youtube.video_id,
+					api_update_status: "skipped_account_limit",
+					mode: "auto_frame_title_baked",
+					long_uploads_status: longUploadsStatus,
+					baked_opening_title_card: true,
+					verified_at: new Date().toISOString(),
+				},
+				{ spaces: 2 },
 			);
 		}
 	}

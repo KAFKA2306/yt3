@@ -3,6 +3,16 @@ select
     a.video_id,
     a.age_window,
     a.episode_id,
+    case
+        when lower(coalesce(a.episode_id, '')) like '%#short'
+            or lower(coalesce(a.episode_id, '')) like '%-short%'
+            or lower(coalesce(a.episode_id, '')) like '%/short%'
+        then 'short'
+        when lower(coalesce(a.episode_id, '')) like '%compilation%'
+            or lower(coalesce(a.episode_id, '')) like '%story-mix%'
+        then 'compilation_mix'
+        else 'full'
+    end as content_format,
     a.channel_id,
     c.profile,
     c.bucket,

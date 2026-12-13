@@ -63,7 +63,7 @@ tasks:
         fi
 
   humanity:compilation:prepare-only:
-    desc: "Explicitly prepare a non-publishing Humanity compilation or target-length story mix (CLI_ARGS: --use-case=q1_action_boost|q2_focus_boost|q3_daily_flow|q4_night_reset --date=YYYY-MM-DD [--story-mix=true --target-minutes=60] [--count=3] [--mood=calm] [--out=/path])"
+    desc: "Explicitly prepare a non-publishing Humanity compilation or target-length story mix (CLI_ARGS: --use-case=q1_action_boost|q2_focus_boost|q3_daily_flow|q4_night_reset --date=YYYY-MM-DD [--story-mix=true --target-minutes=14] [--count=3] [--mood=calm] [--out=/path])"
     cmds: ["scripts/run_with_gpu_exclusive.sh task humanity:compilation:prepare-only:worker -- {{.CLI_ARGS}}"]
 
   humanity:compilation:prepare-only:worker:
@@ -71,21 +71,21 @@ tasks:
     cmds: ["bun src/scripts/humanity_compilation.ts --prepare-only {{.CLI_ARGS}}"]
 
   humanity:compilation:publish:
-    desc: "Prepare, publish publicly, verify, and record a Humanity compilation or target-length story mix (CLI_ARGS: --use-case=q1_action_boost|q2_focus_boost|q3_daily_flow|q4_night_reset --date=YYYY-MM-DD [--story-mix=true --target-minutes=60] [--count=3] [--mood=calm])"
+    desc: "Prepare, publish publicly, verify, and record a Humanity compilation or target-length story mix (CLI_ARGS: --use-case=q1_action_boost|q2_focus_boost|q3_daily_flow|q4_night_reset --date=YYYY-MM-DD [--story-mix=true --target-minutes=14] [--count=3] [--mood=calm])"
     cmds: ["bun src/scripts/humanity_compilation_publish.ts {{.CLI_ARGS}}"]
 
   humanity:story-mix:publish:
-    desc: "Publish the prepared 60-minute Humanity Story MIX from distinct verified public songs (DATE=YYYY-MM-DD; optional TARGET_MINUTES=60)"
+    desc: "Publish a curated <=14-minute Humanity Story MIX from distinct verified public songs (DATE=YYYY-MM-DD; optional TARGET_MINUTES=14)"
     vars:
       DATE:
         sh: date +%Y-%m-%d
-      TARGET_MINUTES: "60"
+      TARGET_MINUTES: "14"
     cmds: ["scripts/run_with_gpu_exclusive.sh task humanity:story-mix:publish:worker DATE={{.DATE}} TARGET_MINUTES={{.TARGET_MINUTES}}"]
 
   humanity:story-mix:publish:worker:
     desc: "Internal GPU-locked Humanity Story MIX preparation reuse and publication"
     cmds:
-      - task humanity:compilation:publish -- --use-case=q3_daily_flow --date={{.DATE}} --story-mix=true --target-minutes={{.TARGET_MINUTES}} --revision=item70-story-arc
+      - task humanity:compilation:publish -- --use-case=q3_daily_flow --date={{.DATE}} --story-mix=true --target-minutes={{.TARGET_MINUTES}} --revision=story-arc-14m
 
   humanity:bpm:
     desc: "Measure BPM and rhythm characteristics; playlist fit is decided separately (0 tokens)"

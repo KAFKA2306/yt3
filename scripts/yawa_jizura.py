@@ -24,14 +24,14 @@ DURATION_TOLERANCE = max(
     0.25,
 )
 QUIET_SCHEME = {
-    "bg": "#252533", "fg": "#F4EBDD", "sub": "#D5C6B4", "accent": "#D9A875",
-    "accent2": "#A8B7B8", "ink": "#252533", "dim": "#68616B",
-    "ghostA": "#A8B7B8", "ghostB": "#C49A91", "paper": False,
+    "bg": "#2B2320", "fg": "#F6EDE0", "sub": "#D9C7B4", "accent": "#E5B57B",
+    "accent2": "#B8A89A", "ink": "#2B2320", "dim": "#706259",
+    "ghostA": "#B8A89A", "ghostB": "#C89B8B", "paper": False,
 }
 WARM_SCHEME = {
-    "bg": "#352C35", "fg": "#FFF0D8", "sub": "#E7CFB2", "accent": "#E8B77D",
-    "accent2": "#C89583", "ink": "#352C35", "dim": "#7B6870",
-    "ghostA": "#C49A91", "ghostB": "#D9B875", "paper": False,
+    "bg": "#3A2D26", "fg": "#FFF2DC", "sub": "#E9D1B3", "accent": "#EEBE82",
+    "accent2": "#CE9A82", "ink": "#3A2D26", "dim": "#806B60",
+    "ghostA": "#C89B8B", "ghostB": "#DFBD7A", "paper": False,
 }
 
 
@@ -119,7 +119,8 @@ def write_timeline(script: dict, tts_dir: Path, audio_duration: float, lrc: Path
         wav_seconds = duration(wav)
         voice = cast.get(item.get("voice_id"), {})
         name = str(voice.get("character_id") or item.get("voice_id") or "夜話")
-        spoken = " ".join(str(item.get("text", "")).split()).strip()
+        raw_spoken = re.sub(r"\[[A-Za-z0-9\s,.'’_-]{1,80}\]\s*", "", str(item.get("text", "")))
+        spoken = " ".join(raw_spoken.split()).strip()
         if not spoken:
             raise ValueError(f"Yawa performance {index + 1} has no text")
         sentences = [
@@ -248,8 +249,8 @@ def render(audio: Path, script_path: Path, tts_dir: Path, output: Path) -> None:
         "extra": False, "wa": False, "horror": False, "typo": True, "kinetic": True,
         "lang": "ja", "keyBg": "off", "unify": False, "typeset": True,
         "seed": seed, "aspect": "16:9", "res": 1080, "fps": 24, "includeAudio": False,
-        "colors": {"enabled": True, "accentOn": True, "bg": "#252533", "fg": "#F4EBDD", "sub": "#D5C6B4",
-                   "accent": "#D9A875", "ghostA": "#A8B7B8", "ghostB": "#C49A91"},
+        "colors": {"enabled": True, "accentOn": True, "bg": "#2B2320", "fg": "#F6EDE0", "sub": "#D9C7B4",
+                   "accent": "#E5B57B", "ghostA": "#B8A89A", "ghostB": "#C89B8B"},
         "fx": {"motion": 0.26, "glitch": 0, "chroma": 0, "decor": 0.12, "density": 0.16,
                "texture": 0.1, "flash": False, "onTwos": True, "koma": 8, "hud": "off",
                "bgSwitch": 0.16, "hideNo": True, "hideTime": True},
@@ -346,8 +347,58 @@ def render(audio: Path, script_path: Path, tts_dir: Path, output: Path) -> None:
     mux_start = time.monotonic()
     muxed = output.with_name(f"{output.stem}.mux.mp4")
     fade_start = max(0.0, audio_seconds - 3.0)
-    audio_filter = f"loudnorm=I=-16:TP=-2:LRA=11,afade=t=in:st=0:d=2,afade=t=out:st={fade_start:.3f}:d=3"
-    subprocess.run(["ffmpeg", "-y", "-loglevel", "error", "-i", str(output), "-i", str(audio), "-map", "0:v:0", "-map", "1:a:0", "-af", audio_filter, "-c:v", "copy", "-c:a", "aac", "-b:a", "192k", "-shortest", "-t", f"{audio_seconds:.6f}", "-movflags", "+faststart", str(muxed)], check=True)
+    # Sound Forest acoustic mastering:
+    # 1) Keep t=0 speech intact (tiny 0.08s anti-click ramp instead of 2s mute that chopped opening words)
+    # 2) Master voice gently at -19 LUFS 48kHz stereo for relaxed continuous study/sleep listening
+    # 3) Add a continuous, very subtle warm stereo room-tone/soft-rain pink bed (~-36dB) so pauses never drop to harsh digital silence
+    ambient_dur = max(1.0, audio_seconds + 0.5)
+    audio_graph = (
+        f"[1:a]aresample=48000,highpass=f=65,lowpass=f=14500,"
+        f"loudnorm=I=-19:TP=-2:LRA=9,aresample=48000,"
+        f"afade=t=in:st=0:d=0.08,afade=t=out:st={fade_start:.3f}:d=3,"
+        f"pan=stereo|c0=c0|c1=c0[voice];"
+        f"anoisesrc=color=pink:r=48000:a=0.012:d={ambient_dur:.3f},"
+        f"highpass=f=120,lowpass=f=1100,volume=-14dB,"
+        f"pan=stereo|c0=c0|c1=c0,adelay=0|17,"
+        f"afade=t=in:st=0:d=1.2,afade=t=out:st={fade_start:.3f}:d=3[bed];"
+        f"[voice][bed]amix=inputs=2:duration=first:dropout_transition=0:normalize=0[aout]"
+    )
+    thumbnail_img = output.parent / "thumbnail.jpg"
+    title_font = Path("/usr/share/fonts/opentype/noto/NotoSansCJK-Black.ttc")
+    if thumbnail_img.is_file() and title_font.is_file():
+        ep_title = re.sub(r"【[^】]*】", "", str(script.get("title") or "夜話アーカイブ ASMR")).replace("\\", "").replace("'", "").replace(":", " ").strip()
+        if len(ep_title) > 26:
+            ep_title = ep_title[:25] + "…"
+        video_graph = (
+            f"[2:v]scale=1920:1080:force_original_aspect_ratio=increase,crop=1920:1080,"
+            f"eq=contrast=1.04:brightness=-0.06,"
+            f"drawbox=x=0:y=720:w=1920:h=360:color=#261E1B@0.72:t=fill,"
+            f"drawtext=fontfile={title_font}:text='夜話アーカイブ ASMR | 作業用・睡眠導入':fontcolor=#E5B57B:fontsize=34:x=90:y=766,"
+            f"drawtext=fontfile={title_font}:text='{ep_title}':fontcolor=#FFF8EC:fontsize=56:x=90:y=838[card];"
+            f"[0:v][card]overlay=0:0:shortest=1:enable='between(t,0,3.5)',format=yuv420p[vout]"
+        )
+        subprocess.run([
+            "ffmpeg", "-y", "-loglevel", "error",
+            "-i", str(output),
+            "-i", str(audio),
+            "-loop", "1", "-i", str(thumbnail_img),
+            "-filter_complex", f"{video_graph};{audio_graph}",
+            "-map", "[vout]", "-map", "[aout]",
+            "-c:v", "libx264", "-preset", "fast", "-crf", "20", "-pix_fmt", "yuv420p",
+            "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "192k",
+            "-shortest", "-t", f"{audio_seconds:.6f}", "-movflags", "+faststart", str(muxed),
+        ], check=True)
+    else:
+        subprocess.run([
+            "ffmpeg", "-y", "-loglevel", "error",
+            "-i", str(output),
+            "-i", str(audio),
+            "-filter_complex", audio_graph,
+            "-map", "0:v:0", "-map", "[aout]",
+            "-c:v", "copy",
+            "-c:a", "aac", "-ar", "48000", "-ac", "2", "-b:a", "192k",
+            "-shortest", "-t", f"{audio_seconds:.6f}", "-movflags", "+faststart", str(muxed),
+        ], check=True)
     muxed.replace(output)
     mux_ms = round((time.monotonic() - mux_start) * 1000)
     if abs(duration(output) - audio_seconds) > DURATION_TOLERANCE:
