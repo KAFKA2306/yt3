@@ -18,8 +18,13 @@ import {
 	detectAnomaliesAndBias,
 } from "../src/domain/resident/supervisor.js";
 import {
+	type AdvisoryState,
 	describeAutoRecoveryFailure,
 	isRunInProgress,
+	listRecentRuns,
+	parseAgyQuotaError,
+	parseResetDurationMs,
+	resolveAdvisoryUpdate,
 } from "../src/scripts/resident_agent.js";
 
 const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), "yt3-resident-test-"));
@@ -591,5 +596,201 @@ describe("Kafstyler resident agent ledgers, resumability, and idempotency", () =
 		const failedDir = path.join(tmpRoot, "run-with-failure");
 		fs.outputJsonSync(path.join(failedDir, "failure.json"), { error: "boom" });
 		expect(isRunInProgress(failedDir)).toBe(false);
+	});
+
+	it("11. sorts recent runs by (dateKey, mtimeMs, name) descending so semi14 beats semi9 and touched old dates stay behind newer dates", () => {
+		const repoRoot = path.join(tmpRoot, "recent-runs-sort");
+		const byosanBucket = path.join(repoRoot, "runs", "byosan_money");
+		const mkRun = (bucket: string, name: string, mtimeSec: number) => {
+			const dir = path.join(bucket, name);
+			fs.outputJsonSync(path.join(dir, "audit", "result.json"), {});
+			fs.utimesSync(dir, mtimeSec, mtimeSec);
+			return dir;
+		};
+
+		const baseSec = 1_797_000_000;
+		const semi9 = mkRun(
+			byosanBucket,
+			"2026-12-12-daily-interactive-semi9",
+			baseSec + 100,
+		);
+		const semi14 = mkRun(
+			byosanBucket,
+			"2026-12-12-daily-interactive-semi14",
+			baseSec + 500,
+		);
+		const dec13 = mkRun(byosanBucket, "2026-12-13-daily-0711", baseSec + 200);
+		const tieA = mkRun(
+			byosanBucket,
+			"2026-12-12-daily-interactive-a",
+			baseSec + 300,
+		);
+		const tieB = mkRun(
+			byosanBucket,
+			"2026-12-12-daily-interactive-b",
+			baseSec + 300,
+		);
+
+		const orderedByosan = listRecentRuns("byosan", 5, {
+			repoRoot,
+			nowMs: (baseSec + 10_000) * 1000,
+		});
+		expect(orderedByosan).toEqual([dec13, semi14, tieB, tieA, semi9]);
+
+		const yawaBucket = path.join(repoRoot, "runs", "yawa_archive");
+		const yawaOldTouchedLater = mkRun(
+			yawaBucket,
+			"yawa-2026-12-06",
+			baseSec + 9_000,
+		);
+		const yawaNewerDate = mkRun(yawaBucket, "yawa-2026-12-12", baseSec + 100);
+		expect(
+			listRecentRuns("yawa", 5, {
+				repoRoot,
+				nowMs: (baseSec + 20_000) * 1000,
+			}),
+		).toEqual([yawaNewerDate, yawaOldTouchedLater]);
+	});
+
+	it("12. parses AGY HTTP 429 RESOURCE_EXHAUSTED reset windows and respects cooldown without crashing deterministic ticks", () => {
+		const nowMs = Date.parse("2026-12-13T00:00:00.000Z");
+		expect(parseResetDurationMs("Resets in 5h59m4s.")).toBe(
+			(5 * 3600 + 59 * 60 + 4) * 1000,
+		);
+
+		const agy429Message =
+			'AGY resident-supervisor-advisory exited 3: error: Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 5h59m4s.\nAGY_ERROR: {"short_error":"RESOURCE_EXHAUSTED (code 429): Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 5h59m4s.","status":"RESOURCE_EXHAUSTED","error_code":429,"code_kind":"http","retryable":true,"error_id":"err-123"}';
+		const parsed = parseAgyQuotaError(new Error(agy429Message), nowMs);
+		expect(parsed).not.toBeNull();
+		expect(parsed?.errorCode).toBe(429);
+		expect(parsed?.errorId).toBe("err-123");
+		expect(parsed?.cooldownUntil).toBe("2026-12-13T05:59:04.000Z");
+
+		expect(
+			parseAgyQuotaError(
+				new Error("ZodError: invalid structured_output"),
+				nowMs,
+			),
+		).toBeNull();
+
+		const decision = {
+			state_fingerprint: "state-1",
+			anomaly_fingerprint: "anom-new",
+			anomalies: [
+				{
+					code: "byosan:pipeline_completed",
+					product: "byosan" as const,
+					severity: "critical" as const,
+					latest_run_id: "byosan_money/2026-12-13-daily-0711",
+					summary: "example failure",
+				},
+			],
+			dbt_needed: false,
+			advisory_needed: true,
+		};
+
+		// First tick hits 429 -> records quota_cooldown, does not set fatalError, keeps previous advised fingerprint
+		let invocations = 0;
+		const rateLimited = resolveAdvisoryUpdate({
+			enableAdvisory: true,
+			decision,
+			triggerId: "hourly:2026-12-13T09:00+09:00",
+			prevAdvisedFingerprint: "anom-old",
+			prevAdvisoryState: null,
+			performanceCues: [],
+			nowMs,
+			invokeAdvisory: () => {
+				invocations += 1;
+				throw new Error(agy429Message);
+			},
+		});
+		expect(invocations).toBe(1);
+		expect(rateLimited.fatalError).toBeUndefined();
+		expect(rateLimited.advisedFingerprint).toBe("anom-old");
+		expect(rateLimited.advisoryState.status).toBe("quota_cooldown");
+		const cooldownState = rateLimited.advisoryState as Extract<
+			AdvisoryState,
+			{ status: "quota_cooldown" }
+		>;
+		expect(cooldownState.cooldown_until).toBe("2026-12-13T05:59:04.000Z");
+		expect(cooldownState.skipped_invocation).toBe(false);
+		expect(rateLimited.quotaEventDetail).toContain("429");
+
+		// Second tick during cooldown -> skips AGY invocation cleanly
+		const skipped = resolveAdvisoryUpdate({
+			enableAdvisory: true,
+			decision,
+			triggerId: "hourly:2026-12-13T10:00+09:00",
+			prevAdvisedFingerprint: rateLimited.advisedFingerprint,
+			prevAdvisoryState: rateLimited.advisoryState,
+			performanceCues: [],
+			nowMs: nowMs + 60 * 60 * 1000,
+			invokeAdvisory: () => {
+				invocations += 1;
+				throw new Error("should not be called during cooldown");
+			},
+		});
+		expect(invocations).toBe(1);
+		expect(skipped.fatalError).toBeUndefined();
+		expect(skipped.advisoryState.status).toBe("quota_cooldown");
+		expect(
+			(
+				skipped.advisoryState as Extract<
+					AdvisoryState,
+					{ status: "quota_cooldown" }
+				>
+			).skipped_invocation,
+		).toBe(true);
+
+		// Third tick after cooldown expires -> invokes AGY and records generated advisory
+		const recovered = resolveAdvisoryUpdate({
+			enableAdvisory: true,
+			decision,
+			triggerId: "hourly:2026-12-13T16:00+09:00",
+			prevAdvisedFingerprint: skipped.advisedFingerprint,
+			prevAdvisoryState: skipped.advisoryState,
+			performanceCues: [],
+			nowMs: Date.parse("2026-12-13T06:00:00.000Z"),
+			invokeAdvisory: () => {
+				invocations += 1;
+				return {
+					value: {
+						root_cause_hypothesis: "Pipeline failed due to missing source data",
+						concept_or_policy_refresh:
+							"Keep deterministic snapshot independent",
+						smallest_next_action: "Inspect failed run audit logs",
+						verification_command: "task bench:byosan",
+					},
+					receipt: {
+						model: "gemini-4-hydrogen-medium",
+						usage: { total_tokens: 420 },
+					},
+				};
+			},
+		});
+		expect(invocations).toBe(2);
+		expect(recovered.fatalError).toBeUndefined();
+		expect(recovered.advisedFingerprint).toBe("anom-new");
+		expect(recovered.llmTokensUsed).toBe(420);
+		expect(recovered.advisoryState.status).toBe("generated");
+		expect(recovered.advisoryRecord?.trigger_id).toBe(
+			"hourly:2026-12-13T16:00+09:00",
+		);
+
+		// Non-quota error still surfaces fatalError so real bugs are not hidden
+		const nonQuota = resolveAdvisoryUpdate({
+			enableAdvisory: true,
+			decision,
+			triggerId: "hourly:2026-12-13T17:00+09:00",
+			prevAdvisedFingerprint: "anom-old",
+			prevAdvisoryState: null,
+			performanceCues: [],
+			nowMs,
+			invokeAdvisory: () => {
+				throw new Error("AGY schema parse failure");
+			},
+		});
+		expect(nonQuota.advisoryState.status).toBe("error");
+		expect(nonQuota.fatalError).toBe("AGY schema parse failure");
 	});
 });
