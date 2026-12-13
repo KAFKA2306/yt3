@@ -148,6 +148,42 @@ function isDryCalendarPreview(
 	);
 }
 
+export function scoreByosanInvestorDemand(
+	article: Pick<
+		FeatureDraftInput["today"][number],
+		"title" | "body" | "issuer"
+	>,
+): number {
+	const text = `${article.title} ${article.body.slice(0, 1200)}`;
+	let score = 0;
+	const highDemandPatterns: Array<[RegExp, number]> = [
+		[/S&P\s*500|NASDAQ|ナスダック|米国株|米株|日経平均|TOPIX/iu, 30],
+		[
+			/NVIDIA|エヌビディア|TSMC|半導体|AI|DRAM|HBM|データセンター|電力|SOX/iu,
+			30,
+		],
+		[
+			/FRB|FOMC|Fed|金利|利下げ|利上げ|インフレ|CPI|国債|為替|円安|ドル円/iu,
+			25,
+		],
+		[/Magnificent\s*7|Mag\s*7|決算|EPS|PER|P\/E|利益成長|設備投資|CapEx/iu, 20],
+		[/トヨタ|ソフトバンク|ソニー|日本株|日銀|BOJ/iu, 15],
+	];
+	for (const [pattern, weight] of highDemandPatterns) {
+		if (pattern.test(text)) score += weight;
+	}
+	const numericMatches = article.title.match(/\d+(?:\.\d+)?%?/g) ?? [];
+	score += Math.min(numericMatches.length, 3) * 8;
+	if (
+		/(?:vs\.?|versus|while|despite|but|yet|しかし|一方|なのに|なぜ)/iu.test(
+			article.title,
+		)
+	) {
+		score += 12;
+	}
+	return score;
+}
+
 export function selectByosanStoryAngle(input: FeatureDraftInput): {
 	selection: StorySelection;
 	selectedInput: FeatureDraftInput;
@@ -162,7 +198,14 @@ export function selectByosanStoryAngle(input: FeatureDraftInput): {
 	const substantive = coherent.filter(
 		(article) => !isDryCalendarPreview(article),
 	);
-	const pool = substantive.length > 0 ? substantive : coherent;
+	const pool = (substantive.length > 0 ? substantive : coherent)
+		.map((article, index) => ({
+			article,
+			demandScore: scoreByosanInvestorDemand(article),
+			index,
+		}))
+		.sort((a, b) => b.demandScore - a.demandScore || a.index - b.index)
+		.map(({ article }) => article);
 	const allowed = new Map(
 		pool.flatMap((article) => {
 			const key = normalizedSourceUrl(article.url);
@@ -195,6 +238,7 @@ export function selectByosanStoryAngle(input: FeatureDraftInput): {
 				"angle、hook、answer、early_clue、payoff、beatsも公開脚本の設計です。記事の紹介や制作メモを入れず、注釈、否定形の予防線、言い訳、限界説明を書きません。「〜とは言えない」「〜とは限らない」「答えにならない」の形を避け、観測された数字と仕組みを短く言い切ります。事実の差を示す自然な対比は使えます。",
 				"公開用のangle、hook、answer、early_clue、payoff、beatsに、候補記事の媒体名・出典名・issuer名を入れません。FactSetのような集計元への帰属は、選択URLと内部のsource metadataに保持し、公開文では期間・対象・数値・仕組みを直接述べます。",
 				"answerは記事が示す主体の判断を直接書きます。『投資家は利益予想を楽観的すぎると警戒している』のように言い切り、『実現しないかもしれない』『可能性がある』などの仮定や予防線は入れません。",
+				"候補記事は日本語の個人投資家・ビジネス層の検索・関心需要が高い順（S&P500・米国株・AI半導体・金利/FRB・決算/PER乖離・日本株/為替の一次数値対比）に並べています。上位の需要が高く、かつ数字の対比と逆説が鮮明な題材を優先してください。無名な局所統計や専門用語だけのニッチ論文より、視聴者が自分の資産や注目銘柄（米国株・半導体・AIインフラ・金利）と即座に結びつけられる構造的逆説を選びます。",
 				rejectedAngle,
 				input.subject ? `依頼題材: ${input.subject}` : "",
 				`候補記事:\n${JSON.stringify(
@@ -203,6 +247,7 @@ export function selectByosanStoryAngle(input: FeatureDraftInput): {
 						url,
 						issuer,
 						published,
+						demand_score: scoreByosanInvestorDemand({ title, body, issuer }),
 						body: body.slice(0, 1800),
 					})),
 				)}`,
@@ -579,7 +624,7 @@ export function generateFeatureSpec(
 	const articles = renderFeatureDraftInput(selectedInput);
 	const lane = input.subject ? "deep_dive_feature" : "daily_selected_news";
 	const titleRules =
-		"視聴者が知りたい問いと意外な答えを短く結ぶ。対比か変化を一つ選び、具体的な数字・固有名詞を使う。数字と名称は選定記事本文で明記されたものだけを使います。採用した物語設計のangle・hook・answerを企画の芯として保ち、別の数字や逆説へすり替えません。見出し・冒頭・概要欄だけでも主張と得られる価値を伝え、続きや答えを隠す予告、リプ・固定コメントへの誘導、反応を求める engagement bait を使いません。挨拶、ニュース名の羅列、注釈、言い訳、予防線、免責、説明的な副題を入れず、実際の本文の魅力を約束する。売買推奨や根拠のない爆益・暴落確定の煽りは書かない。";
+		"PAN × yutakabu 型の非クリックベイト設計：検証済みの日付・四半期（例:【12月】【Q3】など本文に根拠がある場合）と馴染みのある市場・企業キーワード（米国株、S&P500、AI半導体、FRB等、選定記事にあるものだけ）を前に置き、一次数値の鮮やかなコントラスト（例: 利益+24%なのにPER10倍）と逆説の問い（なぜ？／条件は？）を36〜48文字程度で一直線に結ぶ。数字と名称は選定記事本文で明記されたものだけを使います。採用した物語設計のangle・hook・answerを企画の芯として保ち、別の数字や逆説へすり替えません。見出し・冒頭・概要欄だけでも主張と得られる価値を伝え、続きや答えを隠す予告、リプ・固定コメントへの誘導、反応を求める engagement bait を使いません。挨拶、ニュース名の羅列、注釈、言い訳、予防線、免責、説明的な副題を入れず、実際の本文の魅力を約束する。売買推奨や根拠のない爆益・暴落確定・知らないと損の煽りは書かない。";
 	const titleProposal = invokeCreativeStructured({
 		name: "byosan_title_proposal",
 		kind: "title",

@@ -98,7 +98,7 @@ steps:
     max_title_length: 100
     max_description_length: 5000
     max_tags_total_length: 500
-    default_tags: ["AI", "VTuber", "Finance", "Economy"]
+    default_tags: ["米国株", "株式投資", "経済ニュース", "AI半導体", "マクロ経済", "秒算マネー"]
     category_id: 24
     default_visibility: "public"
 
@@ -413,7 +413,7 @@ feature_production:
     jpeg_chroma_subsampling: "4:4:4"
     imagegen:
       size: "2048x1152"
-      prompt: "Create a single full-bleed 16:9 YouTube thumbnail image for 秒算マネー. Story: {topic}. Find the most counter-intuitive economic mechanism in this story and turn it into one concrete, physical, instantly readable moment: one dominant subject caught in one decisive action, with the paradox visible through scale, collision, imbalance, or an unexpected consequence. Make the subject fill the frame, use a bold camera angle, strong light-dark and color contrast, crisp silhouettes, and one unmistakable focal point that reads at phone size in one second. Make the scene specific to the supplied story; choose a visual treatment that intensifies that mechanism rather than applying a stock look. Keep the image truthful to the supplied story and visually forceful without inventing a new event. The image is the whole thumbnail: fill every edge, with no reserved title space. Image only: no text, letters, numerals, logos, labels, captions, chart marks, panels, cards, arrows, borders, or watermark. Avoid stock finance imagery and generic AI wallpaper, including floating coins, glowing brains, anonymous circuit boards, and default candlestick charts."
+      prompt: "Create a single full-bleed 16:9 YouTube thumbnail image for 秒算マネー. Story: {topic}. Find the most counter-intuitive economic mechanism in this story and turn it into one concrete, physical, instantly readable moment: one dominant subject caught in one decisive action, with the paradox visible through scale, collision, imbalance, or an unexpected consequence. Use a high-visibility non-navy daylight or bright editorial studio palette (warm ivory/cream backdrop #F7F5EF, crisp sky-blue #7BA7E1, warm amber or vermilion focal accent, deep charcoal ink contrast) — strictly NO dark navy, deep indigo, or muddy dark-blue backgrounds. Make the subject fill the frame, use a bold camera angle, strong light-dark and color contrast, crisp silhouettes, and one unmistakable focal point that reads at phone size in one second. Make the scene specific to the supplied story; choose a visual treatment that intensifies that mechanism rather than applying a stock look. Keep the image truthful to the supplied story and visually forceful without inventing a new event. The image is the whole thumbnail: fill every edge, with no reserved title space. Image only: no text, letters, numerals, logos, labels, captions, chart marks, panels, cards, arrows, borders, or watermark. Avoid stock finance imagery and generic AI wallpaper, including floating coins, glowing brains, anonymous circuit boards, and default candlestick charts."
   audit:
     video_codec: "h264"
     audio_codec: "aac"

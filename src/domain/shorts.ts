@@ -380,15 +380,18 @@ export function restoreTruncatedCaption(
 
 function timedCaptionSourceTexts(runDir: string): string[] {
 	const script = record(path.join(runDir, "script.json"));
+	const topPerformances = Array.isArray(script.performances)
+		? (script.performances as JsonRecord[])
+		: [];
 	const chapters = Array.isArray(script.chapters) ? script.chapters : [];
-	return chapters.flatMap((chapter) => {
-		const performances = Array.isArray((chapter as JsonRecord).performances)
+	const chapterPerformances = chapters.flatMap((chapter) =>
+		Array.isArray((chapter as JsonRecord).performances)
 			? ((chapter as JsonRecord).performances as JsonRecord[])
-			: [];
-		return performances
-			.map((performance) => text(performance.text))
-			.filter((value): value is string => Boolean(value));
-	});
+			: [],
+	);
+	return [...topPerformances, ...chapterPerformances]
+		.map((performance) => text(performance.text))
+		.filter((value): value is string => Boolean(value));
 }
 
 export function splitJapaneseCaption(text: string): string[] {
@@ -400,7 +403,7 @@ export function splitJapaneseCaption(text: string): string[] {
 	let clause = "";
 	for (const character of compact) {
 		clause += character;
-		if (/[\u3001\u3002\uFF01\uFF1F!?\u2026]/u.test(character)) {
+		if (/[\u3001\u3002\uFF01\uFF1F!?]/u.test(character)) {
 			clauses.push(clause);
 			clause = "";
 		}
@@ -453,9 +456,12 @@ function timedCaptions(runDir: string, duration: number): TimedCaption[] {
 		if (cue.start >= duration) continue;
 		const end = Math.min(duration, cue.end);
 		if (end <= cue.start) continue;
-		const chunks = splitJapaneseCaption(
-			restoreTruncatedCaption(cue.text, sourceTexts),
-		);
+		const restored = restoreTruncatedCaption(cue.text, sourceTexts)
+			.replace(/\[[A-Za-z0-9\s,.'’_-]{1,80}\]\s*/gu, "")
+			.replace(/(?:\.\.\.|…|⋯)+$/u, "。")
+			.trim();
+		if (!restored || restored === "。") continue;
+		const chunks = splitJapaneseCaption(restored);
 		const sourceInterval = (end - cue.start) / chunks.length;
 		const interval = sourceInterval;
 		chunks.forEach((text, index) => {

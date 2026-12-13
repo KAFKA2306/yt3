@@ -365,8 +365,8 @@ function scriptPrompt(
 		JSON.stringify(cast),
 		"直近の公開・制作履歴（同じキャストや「終電後・深夜に弱音をこぼす」展開の連続を避けること）:",
 		JSON.stringify(recent),
-		"固定キャスト（haruka / shizuku / nao）から主役を1名選び（必要なら2名掛け合いも可）、全年齢・YouTube広告適合（緑アイコン）で何度も聴きたくなる日本語シチュエーションボイスを創作してください。舞台は「夜だけ開く少し不思議な古本喫茶『夜話』がある同じ街」。3人は同じ街で暮らしており、日常の延長に少しだけ幻想的な要素（不思議な古本・街の小さな噂・時を忘れる夜の空気）が混じる、温かく落ち着いた物語にします。登場人物は成人。目標尺は8〜15分程度を目安に、情景・掛け合い・心の動きをしっかり描きます。",
-		"冒頭は t=0 に直接台詞で始め、最初の一文でその場の具体的な出来事や小さな謎を見せます。最初の二つのperformance以内に、何が起きているか分かる物・場所・音と、疑問や予想外の変化を一緒に置きます（例:「閉店したのに、奥の本棚からページをめくる音がする」「この鍵、閉めたはずなのにまた開いてる」）。挨拶・自己紹介・天気や気分だけの導入は入れず、出来事にすぐ反応する短い台詞を続けます。最初の30秒に少なくとも3つの短い視覚cueが置ける台詞密度にします。謎は台詞と状況で具体化し、誇張した引きにしません。",
+		"固定キャスト（haruka / shizuku / nao）から主役を1名選び（必要なら2名掛け合いも可）、全年齢・YouTube広告適合（緑アイコン）で何度も聴きたくなる日本語シチュエーションボイスを創作してください。舞台は「夜だけ開く少し不思議な古本喫茶『夜話』がある同じ街」。3人は同じ街で暮らしており、日常の延長に少しだけ幻想的な要素（不思議な古本・街の小さな噂・時を忘れる夜の空気）が混じる、温かく落ち着いた物語にします。登場人物は成人。目標尺は8〜13分（14分以内・YouTube 15分上限に安全余裕）を目安に、作業用・勉強・睡眠導入でも心地よく連続聴取できる穏やかなテンポと呼吸で情景・掛け合い・心の動きを描きます。",
+		"Sound Forest 型の穏やかな立ち上がり: 冒頭は t=0 に静かで温かい第一声から始め、最初の二つのperformance以内に、その場の心地よい音・香り・灯り・手元の物（湯気、雨音、紙のページ、カップ、窓の灯り等）と、聞き手がそっと耳を傾けたくなる小さな発見や柔らかな違和感を示します（例:「窓の雨音、さっきより少し近づいたね。このカップの湯気もまだ温かいよ」「古い本のページ、この栞のところだけ少し甘い香りがする」）。聞き手を驚かせる強い謎煽りや挨拶・自己紹介・天気だけの前置きは入れず、落ち着いて聴き続けられる温度と短い台詞で進めます。最初の30秒に少なくとも3つの短い視覚cueが置ける台詞密度にします。",
 		"最初の30秒で、聞き手がこの場所と声のそばに留まりたくなる感覚的な手掛かりを一つ置きます。湯気、紙の音、窓の明かりなど今回固有のものを静かに見せ、物語の終わりまでにその手掛かりが関係や気持ちの変化につながるようにします。説明のための台詞、前置き、足場のない謎、無理な引きや定型の癒やし言葉は足しません。会話の自然さ、声色、間を優先し、映像は静けさから転換時に少し温まり、その後は穏やかに留まります。",
 		seriesPromptBlock,
 		"Irodori v5の台詞形式: 各performance.textの先頭に2〜3語の英語delivery tagを基本1つ置き、発話全体の基本調子を示します。演技が変わる箇所だけ句読点の直後へ新しいtagを置き、単語の途中には置きません。actingは日本語でStyle Captionに指定し、声の個性は固定参照音声に任せます。吸気・吐息・喘ぎのタグは使いません。",
@@ -455,11 +455,19 @@ from irodori_tts.checkpoint import (
 from irodori_tts.text_normalization import normalize_text
 
 checkpoint_repo, revision, input_file = sys.argv[1:]
-snapshot = Path(snapshot_download(
-    repo_id=checkpoint_repo,
-    revision=revision,
-    allow_patterns=["model.safetensors", "tokenizer/*"],
-))
+try:
+    snapshot = Path(snapshot_download(
+        repo_id=checkpoint_repo,
+        revision=revision,
+        allow_patterns=["model.safetensors", "tokenizer/*"],
+        local_files_only=True,
+    ))
+except Exception:
+    snapshot = Path(snapshot_download(
+        repo_id=checkpoint_repo,
+        revision=revision,
+        allow_patterns=["model.safetensors", "tokenizer/*"],
+    ))
 checkpoint = snapshot / "model.safetensors"
 if not checkpoint.is_file():
     raise FileNotFoundError(f"Pinned v5-MF checkpoint missing: {checkpoint_repo}@{revision}")
@@ -563,7 +571,7 @@ function generateScript(
 		const recent = recentYawaEpisodes(dir);
 		const seriesEp = loadActiveSeriesEpisode();
 		const titleRules =
-			"固定キャスト（日向はるか / 白瀬しずく / 月島なお）の誰との・どんな心地よい／楽しい時間かが一目で伝わる自然な日本語タイトル（45文字以内目安）にする。直近作品と同じキャスト・同じ『終電・深夜の寝かしつけ』表現の反復を避け、全年齢・広告適合（緑アイコン）に反する性的連想ワード（添い寝・耳舐め・18+系等）を入れない。";
+			"Sound Forest 型の検索・用途適合タイトル（45文字以内目安）: 冒頭または末尾に【作業用・睡眠導入】または【ASMR・穏やかな会話劇】のような聴取用途を自然に入れ、固定キャスト（日向はるか / 白瀬しずく / 月島なお）の誰と・どんな心地よい場所や音（雨音の古本喫茶、夜の紅茶、静かな図書室等）で過ごす時間かが一目で伝わる自然な日本語タイトルにする。直近作品と同じキャスト・同じ『終電・深夜の寝かしつけ』表現の反復を避け、全年齢・広告適合（緑アイコン）に反する性的連想ワード（添い寝・耳舐め・18+系等）を入れない。";
 		if (seriesEp) {
 			const authored = invokeCreativeStructured({
 				name: "yawa_script",

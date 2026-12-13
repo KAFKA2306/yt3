@@ -10,6 +10,7 @@ import {
 import {
 	discoverVideos,
 	ensureTrafficSourceAnalyticsTable,
+	purgeChannelYppSnapshots,
 	purgeTrafficSourceAnalytics,
 } from "./ingest_youtube_analytics.js";
 import {
@@ -52,6 +53,7 @@ export function purgeAnalyticsPastAuthorizationDeadline(
 		now,
 		maxAgeDays,
 	);
+	const yppPurged = purgeChannelYppSnapshots(db, now, maxAgeDays);
 	const cutoff = analyticsAuthorizationCutoff(now, maxAgeDays)
 		.toISOString()
 		.replace("T", " ")
@@ -61,7 +63,7 @@ export function purgeAnalyticsPastAuthorizationDeadline(
 			"SELECT video_id, age_window FROM youtube_analytics WHERE recorded_at < ?",
 		)
 		.all(cutoff) as Array<{ video_id: string; age_window: string }>;
-	if (stale.length === 0) return reachPurged;
+	if (stale.length === 0) return reachPurged + yppPurged;
 
 	const runByVideoId = new Map(
 		discoverVideos(baseDir).map((video) => [video.videoId, video.runDir]),
@@ -77,7 +79,7 @@ export function purgeAnalyticsPastAuthorizationDeadline(
 			fs.removeSync(path.join(runDir, "analytics", `${row.age_window}.json`));
 		}
 	}
-	return stale.length + reachPurged;
+	return stale.length + reachPurged + yppPurged;
 }
 
 async function main() {

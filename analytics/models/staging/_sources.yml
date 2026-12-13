@@ -14,3 +14,5 @@ sources:
         description: "Daily thumbnail impressions and CTR by (channel_id, report_date, video_id)."
       - name: youtube_analytics_reach_reports
         description: "YouTube Reporting API download receipts by report_id."
+      - name: youtube_channel_ypp_snapshots
+        description: "Channel-level YPP progress snapshots (subscribers, 365d VOD watch hours, 90d Shorts views, 30d net growth, long_uploads_status)."

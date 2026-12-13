@@ -51,9 +51,9 @@ const STORY_MIX_TAGS = [
 	"読書用BGM",
 	"家事用BGM",
 	"ドライブBGM",
-	"長時間BGM",
-	"60分BGM",
-	"1時間BGM",
+	"14分BGM",
+	"作業用プレイリスト",
+	"短時間集中BGM",
 	"日本語音楽",
 	"オリジナル曲",
 	"AI音楽",
@@ -80,11 +80,15 @@ const STORY_MIX_TAGS = [
 	"reading music",
 	"driving music",
 	"relaxing music",
-	"long mix",
-	"one hour mix",
+	"focus playlist",
 	"lyric video",
 	"independent music",
 ];
+const MAX_STORY_MIX_SECONDS = 14 * 60 + 30;
+const HUMANITY_CHARACTER_ART = path.join(
+	ROOT,
+	"assets/reference/amehare_hau_stand.webp",
+);
 
 function record(file: string): JsonRecord {
 	if (!fs.existsSync(file)) return {};
@@ -179,7 +183,11 @@ function measureAudioMastering(file: string): {
 	return { integrated_loudness_lufs: integrated, true_peak_dbtp: truePeak };
 }
 
-function runThumbnail(source: string, output: string): void {
+function runThumbnail(
+	source: string,
+	output: string,
+	minutesLabel: number,
+): void {
 	const font = "/usr/share/fonts/opentype/noto/NotoSansCJK-Black.ttc";
 	if (!fs.existsSync(font))
 		throw new Error(`Story MIX thumbnail font is missing: ${font}`);
@@ -190,7 +198,7 @@ function runThumbnail(source: string, output: string): void {
 		"colorbalance=rs=0.16:gs=0.05:bs=-0.12",
 		"eq=contrast=1.08:brightness=-0.02",
 		"drawbox=x=0:y=0:w=1280:h=720:color=#211b1a@0.45:t=fill",
-		`drawtext=fontfile=${font}:text='60分':fontcolor=#fff8ec:fontsize=136:borderw=6:bordercolor=#221b1aff:x=70:y=105`,
+		`drawtext=fontfile=${font}:text='${minutesLabel}分':fontcolor=#fff8ec:fontsize=136:borderw=6:bordercolor=#221b1aff:x=70:y=105`,
 		`drawtext=fontfile=${font}:text='STORY MIX':fontcolor=#ffd166:fontsize=74:borderw=5:bordercolor=#221b1aff:x=74:y=306`,
 		`drawtext=fontfile=${font}:text='物語がほどけて、余韻まで':fontcolor=#fff8ec:fontsize=42:borderw=4:bordercolor=#221b1aff:x=78:y=520`,
 	].join(",");
@@ -345,24 +353,36 @@ function selectUniqueTracksNearDuration(
 	tracks: readonly Track[],
 	targetSeconds: number,
 ): Track[] {
-	const maxSeconds = Math.ceil(targetSeconds + 180);
+	const maxSeconds = Math.min(
+		MAX_STORY_MIX_SECONDS - 10,
+		Math.ceil(targetSeconds + 20),
+	);
 	const totals = new Map<number, Track[]>([[0, []]]);
 	for (const track of tracks) {
 		const duration = Math.max(1, Math.round(track.duration));
+		if (duration > maxSeconds) continue;
 		for (const [total, selection] of [...totals.entries()]) {
 			const next = total + duration;
 			if (next <= maxSeconds && !totals.has(next))
 				totals.set(next, [...selection, track]);
 		}
 	}
-	const target = Math.round(targetSeconds);
-	const best = [...totals.entries()]
-		.filter(([total, selection]) => total > 0 && selection.length > 1)
-		.sort(
-			(a, b) =>
-				Math.abs(a[0] - target) - Math.abs(b[0] - target) ||
-				b[1].length - a[1].length,
-		)[0];
+	const target = Math.min(Math.round(targetSeconds), maxSeconds);
+	const best =
+		[...totals.entries()]
+			.filter(([total, selection]) => total > 0 && selection.length >= 3)
+			.sort(
+				(a, b) =>
+					Math.abs(a[0] - target) - Math.abs(b[0] - target) ||
+					b[1].length - a[1].length,
+			)[0] ??
+		[...totals.entries()]
+			.filter(([total, selection]) => total > 0 && selection.length > 1)
+			.sort(
+				(a, b) =>
+					Math.abs(a[0] - target) - Math.abs(b[0] - target) ||
+					b[1].length - a[1].length,
+			)[0];
 	if (!best)
 		throw new Error(
 			`Verified public Humanity catalog cannot reach a multi-track ${targetSeconds}-second mix`,
@@ -468,7 +488,7 @@ async function main(): Promise<void> {
 	const mood = args.mood?.trim() || null;
 	const revision = args.revision?.trim() || null;
 	const storyMix = args["story-mix"] === "true";
-	const targetMinutes = Number(args["target-minutes"] ?? "60");
+	const targetMinutes = Number(args["target-minutes"] ?? "14");
 	if (revision && !/^[a-z0-9][a-z0-9-]{0,31}$/.test(revision)) {
 		throw new Error("--revision must be a lowercase alphanumeric slug");
 	}
@@ -478,12 +498,10 @@ async function main(): Promise<void> {
 	const useCase = (rawUseCase || "q3_daily_flow") as HumanityUseCase;
 	if (
 		storyMix &&
-		(!Number.isFinite(targetMinutes) ||
-			targetMinutes < 30 ||
-			targetMinutes > 120)
+		(!Number.isFinite(targetMinutes) || targetMinutes < 8 || targetMinutes > 14)
 	) {
 		throw new Error(
-			"--target-minutes must be between 30 and 120 for a Story MIX",
+			"--target-minutes must be between 8 and 14 for a Story MIX (YouTube 15-minute account cap)",
 		);
 	}
 	if (
@@ -602,12 +620,13 @@ async function main(): Promise<void> {
 		(sum, track) => sum + track.duration,
 		0,
 	);
+	const roundedMinutes = Math.max(1, Math.round(selectedSeconds / 60));
 	const description = storyMix
 		? [
-				"人類観測所の歌を、観察から変化、そして余韻へ。作業・勉強・読書に流して聴ける60分のストーリーMIXです。",
+				`人類観測所のオリジナル曲を、観察から変化、そして余韻へ。作業・勉強・読書にそのまま流せる厳選 ${candidates.length} 曲・${roundedMinutes} 分のストーリーMIXです。`,
 				`公開確認済みの重複なし楽曲 ${catalog.length} 曲（合計 ${Math.floor(catalogSeconds / 60)} 分）から ${candidates.length} 曲を選びました。収録実尺は ${Math.floor(selectedSeconds / 60)} 分 ${Math.floor(selectedSeconds % 60)} 秒。曲の繰り返し・2周目はありません。`,
 				"",
-				`プレイリスト: ${playlistUrl}`,
+				`全曲プレイリスト（連続再生）: ${playlistUrl}`,
 				"",
 				"流れ: はじまり → 変化と高まり → 余韻",
 				...storyArcNotes,
@@ -619,8 +638,8 @@ async function main(): Promise<void> {
 				"",
 				"次に聴きたい曲やテーマがあれば、コメントで教えてください。",
 				"",
-				"A 60-minute story-led mix from Humanity Observatory: small observations open into change, then linger in the afterglow. Leave it on for work, study, reading, or a quiet drive.",
-				`Catalog math: ${catalog.length} distinct verified public songs (${(catalogSeconds / 60).toFixed(1)} minutes total); ${candidates.length} tracks selected for ${(selectedSeconds / 60).toFixed(1)} minutes. No repeated track and no second playlist loop.`,
+				`A curated ${roundedMinutes}-minute story-led mix (${candidates.length} original tracks) from Humanity Observatory: small observations open into change, then linger in the afterglow. Ideal for work, study, reading, or a short reset.`,
+				`Catalog math: ${catalog.length} distinct verified public songs (${(catalogSeconds / 60).toFixed(1)} minutes total); ${candidates.length} tracks selected for ${(selectedSeconds / 60).toFixed(1)} minutes. No repeated track and no second loop.`,
 				"",
 				"Flow: Opening → Shift and lift → Lingering afterglow",
 				...storyArcNotes,
@@ -641,7 +660,7 @@ async function main(): Promise<void> {
 			].join("\n");
 	fs.writeFileSync(path.join(stageDir, "description.txt"), description);
 	const title = storyMix
-		? "【Playlist】J-pop × Story Songs｜物語がほどけて、余韻まで【作業・勉強・集中用BGM】"
+		? `【Playlist】${roundedMinutes}分 J-pop × Story Songs｜物語がほどけて、余韻まで【作業・勉強・集中用BGM】`
 		: `作業用BGM｜${humanityCompilationLabel(useCase)}オリジナル曲集【人類観測所】`;
 	if (storyMix) {
 		let thumbnailSource = candidates[0]?.thumbnailPath;
@@ -663,13 +682,19 @@ async function main(): Promise<void> {
 				thumbnailSource,
 			]);
 		}
-		runThumbnail(thumbnailSource, path.join(stageDir, "thumbnail.jpg"));
+		runThumbnail(
+			thumbnailSource,
+			path.join(stageDir, "thumbnail.jpg"),
+			roundedMinutes,
+		);
 	}
 	const releaseMetadata = {
 		metadata_status: "PREPARED_FOR_DISTRIBUTION",
 		title,
 		artist: "雨晴はうの人類観測所",
-		release_type: storyMix ? "60-minute story mix" : "playlist compilation",
+		release_type: storyMix
+			? `${roundedMinutes}-minute story mix`
+			: "playlist compilation",
 		languages: storyMix ? ["ja", "en"] : ["ja"],
 		distribution_metadata: storyMix
 			? {
@@ -741,7 +766,38 @@ async function main(): Promise<void> {
 	const concatInputs = candidates
 		.map((_, index) => `[v${index}][a${index}]`)
 		.join("");
-	filters.push(`${concatInputs}concat=n=${candidates.length}:v=1:a=1[v][a]`);
+	const hasCharacterArt = storyMix && fs.existsSync(HUMANITY_CHARACTER_ART);
+	const titleFont = "/usr/share/fonts/opentype/noto/NotoSansCJK-Black.ttc";
+	const hasTitleFont = storyMix && fs.existsSync(titleFont);
+	if (hasCharacterArt) {
+		inputs.push("-loop", "1", "-i", HUMANITY_CHARACTER_ART);
+	}
+	const charInputIdx = candidates.length;
+	filters.push(`${concatInputs}concat=n=${candidates.length}:v=1:a=1[vraw][a]`);
+	if (storyMix && hasTitleFont) {
+		const cardFilters = [
+			`drawbox=x=0:y=0:w=1920:h=1080:color=#261E1B@0.58:t=fill:enable='between(t,0,4.5)'`,
+			`drawbox=x=86:y=118:w=1080:h=560:color=#F7F5EF@0.92:t=fill:enable='between(t,0,4.5)'`,
+			`drawbox=x=86:y=118:w=18:h=560:color=#D98A4E@1.0:t=fill:enable='between(t,0,4.5)'`,
+			`drawtext=fontfile=${titleFont}:text='${roundedMinutes}分 STORY MIX':fontcolor=#261E1B:fontsize=118:x=136:y=168:enable='between(t,0,4.5)'`,
+			`drawtext=fontfile=${titleFont}:text='物語がほどけて、余韻まで':fontcolor=#8C4A27:fontsize=56:x=140:y=342:enable='between(t,0,4.5)'`,
+			`drawtext=fontfile=${titleFont}:text='J-pop x Story Songs | 作業・勉強・集中用BGM':fontcolor=#4B3D37:fontsize=38:x=140:y=448:enable='between(t,0,4.5)'`,
+			`drawtext=fontfile=${titleFont}:text='雨晴はうの人類観測所 | ${candidates.length} Original Tracks':fontcolor=#6E5B52:fontsize=32:x=140:y=536:enable='between(t,0,4.5)'`,
+			`drawbox=x=44:y=36:w=560:h=58:color=#261E1B@0.62:t=fill:enable='gt(t,4.5)'`,
+			`drawtext=fontfile=${titleFont}:text='${roundedMinutes}m STORY MIX | 雨晴はうの人類観測所':fontcolor=#FFF8EC:fontsize=28:x=64:y=50:enable='gt(t,4.5)'`,
+		].join(",");
+		if (hasCharacterArt) {
+			filters.push(
+				`[vraw]${cardFilters}[vcard]`,
+				`[${charInputIdx}:v]scale=-1:940,format=rgba[char]`,
+				`[vcard][char]overlay=x=1920-w-70:y=1080-h:shortest=1:enable='between(t,0,4.5)',format=yuv420p[v]`,
+			);
+		} else {
+			filters.push(`[vraw]${cardFilters},format=yuv420p[v]`);
+		}
+	} else {
+		filters.push("[vraw]format=yuv420p[v]");
+	}
 	filters.push("[a]loudnorm=I=-14:TP=-2:LRA=11[master]");
 	const partial = path.join(stageDir, "compilation.partial.mp4");
 	const output = path.join(stageDir, "compilation.mp4");
@@ -810,10 +866,11 @@ async function main(): Promise<void> {
 		outputDurationSeconds = Number(media.format?.duration);
 		if (
 			storyMix &&
-			(outputDurationSeconds < 55 * 60 || outputDurationSeconds > 65 * 60)
+			(outputDurationSeconds < 8 * 60 ||
+				outputDurationSeconds > MAX_STORY_MIX_SECONDS)
 		) {
 			throw new Error(
-				`Rendered Story MIX duration is outside the 55–65 minute delivery range: ${outputDurationSeconds} seconds`,
+				`Rendered Story MIX duration is outside the 8–14.5 minute delivery range: ${outputDurationSeconds} seconds`,
 			);
 		}
 		const audioMastering = measureAudioMastering(partial);

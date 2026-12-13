@@ -23,6 +23,12 @@ models:
     columns:
       - name: video_window_key
         tests: [unique, not_null]
+      - name: content_format
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["full", "short", "compilation_mix"]
       - name: channel_id
         tests:
           - not_null
@@ -73,4 +79,47 @@ models:
       - name: total_watch_time_hours_first_7d
         tests: [not_null]
       - name: playlist_views_first_7d
+        tests: [not_null]
+
+  - name: mart_ypp_progress
+    description: "Channel-level YPP Tier 1 (500 subs / 3000h or 3M Shorts) and Tier 2 (1000 subs / 4000h or 10M Shorts) readiness and 30-day velocity."
+    columns:
+      - name: profile
+        tests:
+          - unique
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["byosan", "yawa", "humanity"]
+      - name: channel_id
+        tests:
+          - unique
+          - not_null
+          - relationships:
+              arguments:
+                to: ref('dim_channel')
+                field: channel_id
+
+  - name: mart_format_efficiency
+    description: "Format-level (full, short, compilation_mix) watch hours, retention, and subscriber acquisition efficiency over first_7d."
+    columns:
+      - name: format_key
+        tests: [unique, not_null]
+      - name: profile
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["byosan", "yawa", "humanity"]
+      - name: content_format
+        tests:
+          - not_null
+          - accepted_values:
+              arguments:
+                values: ["full", "short", "compilation_mix"]
+      - name: video_count
+        tests: [not_null]
+      - name: total_views
+        tests: [not_null]
+      - name: total_watch_time_hours
         tests: [not_null]
