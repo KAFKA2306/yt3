@@ -13,6 +13,7 @@ import {
 import { performanceFeedbackCue } from "../domain/performance_feedback.js";
 import {
 	answerHumanQuestion,
+	appendResidentEvent,
 	ensureLedgers,
 	executeWorkCycle,
 	type ResidentStep,
@@ -22,12 +23,19 @@ import {
 	saveQuestionLedger,
 } from "../domain/resident/ledgers.js";
 import {
+	type AnomalySignal,
 	buildCompactAdvisoryPrompt,
 	decideTokenMinimalActions,
 	detectAnomaliesAndBias,
+	type SupervisionEvaluation,
+	type SupervisorAdvisory,
 	SupervisorAdvisorySchema,
 } from "../domain/resident/supervisor.js";
-import { AGY_DEFAULT_MODEL, invokeAgyStructured } from "../io/agy.js";
+import {
+	AGY_DEFAULT_MODEL,
+	type AgyReceipt,
+	invokeAgyStructured,
+} from "../io/agy.js";
 import { ROOT } from "../io/core.js";
 
 const BUCKET_BY_PRODUCT: Record<BenchmarkProduct, string> = {
@@ -37,10 +45,264 @@ const BUCKET_BY_PRODUCT: Record<BenchmarkProduct, string> = {
 };
 
 const RUN_DIR_FILTER: Record<BenchmarkProduct, RegExp> = {
-	byosan: /^\d{4}-\d{2}-\d{2}-/,
-	yawa: /^yawa-\d{4}-\d{2}-\d{2}/,
-	humanity: /^music-\d{4}-\d{2}-\d{2}/,
+	byosan: /^(\d{4}-\d{2}-\d{2})-/,
+	yawa: /^yawa-(\d{4}-\d{2}-\d{2})/,
+	humanity: /^music-(\d{4}-\d{2}-\d{2})/,
 };
+
+const DEFAULT_ADVISORY_QUOTA_COOLDOWN_MS = 60 * 60 * 1000;
+
+export type AdvisoryState =
+	| { status: "disabled" }
+	| { status: "clean" }
+	| { status: "skipped_unchanged" }
+	| {
+			status: "generated";
+			at: string;
+			model: string;
+			total_tokens: number;
+			anomaly_fingerprint: string;
+	  }
+	| {
+			status: "quota_cooldown";
+			at: string;
+			cooldown_until: string;
+			anomaly_fingerprint: string;
+			reason: string;
+			error_code: number | null;
+			error_id: string | null;
+			skipped_invocation: boolean;
+	  }
+	| {
+			status: "error";
+			at: string;
+			anomaly_fingerprint: string;
+			reason: string;
+	  };
+
+export type ParsedAgyQuotaError = {
+	errorCode: number | null;
+	errorId: string | null;
+	reason: string;
+	cooldownUntil: string;
+	resetDurationMs: number;
+};
+
+export function parseResetDurationMs(text: string): number | null {
+	const match = text.match(
+		/resets?\s+in\s+(?:(\d+)d)?(?:(\d+)h)?(?:(\d+)m)?(?:(\d+)s)?/i,
+	);
+	if (!match) return null;
+	const [, d, h, m, s] = match;
+	if (!d && !h && !m && !s) return null;
+	const totalMs =
+		(Number(d ?? 0) * 86_400 +
+			Number(h ?? 0) * 3_600 +
+			Number(m ?? 0) * 60 +
+			Number(s ?? 0)) *
+		1000;
+	return totalMs > 0 ? totalMs : null;
+}
+
+export function parseAgyQuotaError(
+	error: unknown,
+	nowMs = Date.now(),
+): ParsedAgyQuotaError | null {
+	const message = error instanceof Error ? error.message : String(error ?? "");
+	let structuredStatus: string | null = null;
+	let structuredErrorCode: number | null = null;
+	let structuredErrorId: string | null = null;
+	let structuredShortError: string | null = null;
+
+	const agyJsonMatch = message.match(/AGY_ERROR:\s*(\{[^\n]*\})/);
+	if (agyJsonMatch?.[1]) {
+		try {
+			const parsed = JSON.parse(agyJsonMatch[1]) as {
+				status?: unknown;
+				error_code?: unknown;
+				error_id?: unknown;
+				short_error?: unknown;
+			};
+			if (typeof parsed.status === "string") structuredStatus = parsed.status;
+			if (typeof parsed.error_code === "number")
+				structuredErrorCode = parsed.error_code;
+			if (typeof parsed.error_id === "string")
+				structuredErrorId = parsed.error_id;
+			if (typeof parsed.short_error === "string")
+				structuredShortError = parsed.short_error;
+		} catch {
+			// Fall back to plain-text detection below.
+		}
+	}
+
+	const isQuota =
+		structuredErrorCode === 429 ||
+		structuredStatus === "RESOURCE_EXHAUSTED" ||
+		/\b429\b|RESOURCE_EXHAUSTED|quota\s+(?:reached|exceeded)|rate[- ]?limit/i.test(
+			message,
+		);
+	if (!isQuota) return null;
+
+	const reasonSource = structuredShortError ?? message.trim();
+	const resetDurationMs =
+		parseResetDurationMs(reasonSource) ??
+		parseResetDurationMs(message) ??
+		DEFAULT_ADVISORY_QUOTA_COOLDOWN_MS;
+	const cooldownUntil = new Date(nowMs + resetDurationMs).toISOString();
+
+	return {
+		errorCode: structuredErrorCode ?? (/\b429\b/.test(message) ? 429 : null),
+		errorId: structuredErrorId,
+		reason: reasonSource.slice(0, 400),
+		cooldownUntil,
+		resetDurationMs,
+	};
+}
+
+export type AdvisoryResolution = {
+	advisedFingerprint: string | null;
+	llmTokensUsed: number;
+	advisoryState: AdvisoryState;
+	advisoryRecord?: {
+		at: string;
+		trigger_id: string;
+		anomaly_fingerprint: string;
+		model: string;
+		total_tokens: number;
+		anomalies: AnomalySignal[];
+		advisory: SupervisorAdvisory;
+	};
+	quotaEventDetail?: string;
+	fatalError?: string;
+};
+
+export function resolveAdvisoryUpdate(input: {
+	enableAdvisory: boolean;
+	decision: SupervisionEvaluation;
+	triggerId: string;
+	prevAdvisedFingerprint: string | null;
+	prevAdvisoryState: AdvisoryState | null;
+	performanceCues: string[];
+	nowMs?: number;
+	invokeAdvisory?: (prompt: string) => {
+		value: SupervisorAdvisory;
+		receipt: Pick<AgyReceipt, "model" | "usage">;
+	};
+}): AdvisoryResolution {
+	const nowMs = input.nowMs ?? Date.now();
+	const nowIso = new Date(nowMs).toISOString();
+
+	if (!input.enableAdvisory) {
+		return {
+			advisedFingerprint: input.prevAdvisedFingerprint,
+			llmTokensUsed: 0,
+			advisoryState: { status: "disabled" },
+		};
+	}
+
+	if (!input.decision.advisory_needed) {
+		return {
+			advisedFingerprint: input.prevAdvisedFingerprint,
+			llmTokensUsed: 0,
+			advisoryState:
+				input.decision.anomalies.length === 0
+					? { status: "clean" }
+					: { status: "skipped_unchanged" },
+		};
+	}
+
+	if (input.prevAdvisoryState?.status === "quota_cooldown") {
+		const cooldownUntilMs = Date.parse(input.prevAdvisoryState.cooldown_until);
+		if (Number.isFinite(cooldownUntilMs) && cooldownUntilMs > nowMs) {
+			return {
+				advisedFingerprint: input.prevAdvisedFingerprint,
+				llmTokensUsed: 0,
+				advisoryState: {
+					status: "quota_cooldown",
+					at: nowIso,
+					cooldown_until: input.prevAdvisoryState.cooldown_until,
+					anomaly_fingerprint: input.decision.anomaly_fingerprint,
+					reason: input.prevAdvisoryState.reason,
+					error_code: input.prevAdvisoryState.error_code,
+					error_id: input.prevAdvisoryState.error_id,
+					skipped_invocation: true,
+				},
+				quotaEventDetail: `AGY advisory skipped during active quota cooldown until ${input.prevAdvisoryState.cooldown_until}`,
+			};
+		}
+	}
+
+	const invoke =
+		input.invokeAdvisory ??
+		((prompt: string) =>
+			invokeAgyStructured({
+				name: "resident-supervisor-advisory",
+				prompt,
+				schema: SupervisorAdvisorySchema,
+				model: AGY_DEFAULT_MODEL,
+			}));
+
+	try {
+		const { value, receipt } = invoke(
+			buildCompactAdvisoryPrompt(
+				input.decision.anomalies,
+				input.performanceCues,
+			),
+		);
+		const llmTokensUsed = receipt.usage?.total_tokens ?? 0;
+		return {
+			advisedFingerprint: input.decision.anomaly_fingerprint,
+			llmTokensUsed,
+			advisoryState: {
+				status: "generated",
+				at: nowIso,
+				model: receipt.model,
+				total_tokens: llmTokensUsed,
+				anomaly_fingerprint: input.decision.anomaly_fingerprint,
+			},
+			advisoryRecord: {
+				at: nowIso,
+				trigger_id: input.triggerId,
+				anomaly_fingerprint: input.decision.anomaly_fingerprint,
+				model: receipt.model,
+				total_tokens: llmTokensUsed,
+				anomalies: input.decision.anomalies,
+				advisory: value,
+			},
+		};
+	} catch (error) {
+		const quota = parseAgyQuotaError(error, nowMs);
+		if (quota) {
+			return {
+				advisedFingerprint: input.prevAdvisedFingerprint,
+				llmTokensUsed: 0,
+				advisoryState: {
+					status: "quota_cooldown",
+					at: nowIso,
+					cooldown_until: quota.cooldownUntil,
+					anomaly_fingerprint: input.decision.anomaly_fingerprint,
+					reason: quota.reason,
+					error_code: quota.errorCode,
+					error_id: quota.errorId,
+					skipped_invocation: false,
+				},
+				quotaEventDetail: `AGY advisory rate-limited (HTTP ${quota.errorCode ?? "quota"}); cooldown until ${quota.cooldownUntil}: ${quota.reason}`,
+			};
+		}
+		const message = error instanceof Error ? error.message : String(error);
+		return {
+			advisedFingerprint: input.prevAdvisedFingerprint,
+			llmTokensUsed: 0,
+			advisoryState: {
+				status: "error",
+				at: nowIso,
+				anomaly_fingerprint: input.decision.anomaly_fingerprint,
+				reason: message.slice(0, 400),
+			},
+			fatalError: message,
+		};
+	}
+}
 
 function currentTokyoHourSlot(): string {
 	const fmt = new Intl.DateTimeFormat("sv-SE", {
@@ -96,18 +358,54 @@ export function isRunInProgress(runDir: string, nowMs = Date.now()): boolean {
 	}
 }
 
-function listRecentRuns(product: BenchmarkProduct, limit: number): string[] {
-	const dir = path.join(ROOT, "runs", BUCKET_BY_PRODUCT[product]);
+export function extractRunDateKey(
+	product: BenchmarkProduct,
+	name: string,
+): string | null {
+	const match = RUN_DIR_FILTER[product].exec(name);
+	return match?.[1] ?? null;
+}
+
+export function listRecentRuns(
+	product: BenchmarkProduct,
+	limit: number,
+	options?: { repoRoot?: string; nowMs?: number },
+): string[] {
+	const dir = path.join(
+		options?.repoRoot ?? ROOT,
+		"runs",
+		BUCKET_BY_PRODUCT[product],
+	);
 	if (!fs.existsSync(dir)) return [];
-	const filter = RUN_DIR_FILTER[product];
 	return fs
 		.readdirSync(dir, { withFileTypes: true })
-		.filter((e) => e.isDirectory() && filter.test(e.name))
-		.map((e) => e.name)
-		.sort()
-		.reverse()
-		.map((name) => path.join(dir, name))
-		.filter((runDir) => !isRunInProgress(runDir))
+		.flatMap((entry) => {
+			if (!entry.isDirectory()) return [];
+			const dateKey = extractRunDateKey(product, entry.name);
+			if (!dateKey) return [];
+			const runDir = path.join(dir, entry.name);
+			let mtimeMs = 0;
+			try {
+				mtimeMs = fs.statSync(runDir).mtimeMs;
+			} catch {
+				mtimeMs = 0;
+			}
+			return [{ name: entry.name, dateKey, mtimeMs, runDir }];
+		})
+		.sort((a, b) => {
+			if (a.dateKey !== b.dateKey) {
+				return a.dateKey < b.dateKey ? 1 : -1;
+			}
+			if (a.mtimeMs !== b.mtimeMs) {
+				return b.mtimeMs - a.mtimeMs;
+			}
+			if (a.name !== b.name) {
+				return a.name < b.name ? 1 : -1;
+			}
+			return 0;
+		})
+		.map((entry) => entry.runDir)
+		.filter((runDir) => !isRunInProgress(runDir, options?.nowMs))
 		.slice(0, limit);
 }
 
@@ -192,6 +490,7 @@ function runTick(options?: {
 				state_fingerprint?: string;
 				anomaly_fingerprint?: string;
 				advised_anomaly_fingerprint?: string;
+				advisory_state?: AdvisoryState;
 				analytics_rows?: number;
 			})
 		: null;
@@ -228,45 +527,39 @@ function runTick(options?: {
 	const steps: ResidentStep[] = [
 		{
 			id: "run_channel_l1_benchmarks",
-			run: () => {
-				let advisedFingerprint =
-					prevSnapshot?.advised_anomaly_fingerprint ?? null;
-				let llmTokensUsed = 0;
+			run: ({ work }) => {
+				const resolution = resolveAdvisoryUpdate({
+					enableAdvisory,
+					decision,
+					triggerId,
+					prevAdvisedFingerprint:
+						prevSnapshot?.advised_anomaly_fingerprint ?? null,
+					prevAdvisoryState: prevSnapshot?.advisory_state ?? null,
+					performanceCues: (
+						["byosan_money", "yawa_archive", "humanity_observatory"] as const
+					)
+						.map(performanceFeedbackCue)
+						.filter(Boolean),
+				});
 
-				if (enableAdvisory && decision.advisory_needed) {
-					const { value, receipt } = invokeAgyStructured({
-						name: "resident-supervisor-advisory",
-						prompt: buildCompactAdvisoryPrompt(
-							decision.anomalies,
-							(
-								[
-									"byosan_money",
-									"yawa_archive",
-									"humanity_observatory",
-								] as const
-							)
-								.map(performanceFeedbackCue)
-								.filter(Boolean),
-						),
-						schema: SupervisorAdvisorySchema,
-						model: AGY_DEFAULT_MODEL,
-					});
-					llmTokensUsed = receipt.usage?.total_tokens ?? 0;
-					advisedFingerprint = decision.anomaly_fingerprint;
+				if (resolution.advisoryRecord) {
 					fs.ensureDirSync(path.dirname(advisoriesPath));
 					fs.appendFileSync(
 						advisoriesPath,
-						`${JSON.stringify({
-							at: new Date().toISOString(),
-							trigger_id: triggerId,
-							anomaly_fingerprint: decision.anomaly_fingerprint,
-							model: receipt.model,
-							total_tokens: llmTokensUsed,
-							anomalies: decision.anomalies,
-							advisory: value,
-						})}\n`,
+						`${JSON.stringify(resolution.advisoryRecord)}\n`,
 						"utf8",
 					);
+				}
+
+				if (resolution.quotaEventDetail) {
+					appendResidentEvent(paths, {
+						event: "advisory_quota_cooldown",
+						work_id: work.work_id,
+						trigger_id: triggerId,
+						attempt_id: work.attempt_id,
+						status: "degraded",
+						detail: resolution.quotaEventDetail,
+					});
 				}
 
 				const snapshot = {
@@ -276,9 +569,10 @@ function runTick(options?: {
 					benchmark_version: BENCHMARK_VERSION,
 					state_fingerprint: decision.state_fingerprint,
 					anomaly_fingerprint: decision.anomaly_fingerprint,
-					advised_anomaly_fingerprint: advisedFingerprint,
+					advised_anomaly_fingerprint: resolution.advisedFingerprint,
+					advisory_state: resolution.advisoryState,
 					analytics_rows: analyticsRows,
-					llm_tokens_used: llmTokensUsed,
+					llm_tokens_used: resolution.llmTokensUsed,
 					anomalies_detected: decision.anomalies.length,
 					anomalies: decision.anomalies,
 					channels: {
@@ -317,6 +611,21 @@ function runTick(options?: {
 					return {
 						status: "failed",
 						error: "Health snapshot read-back mismatch",
+					};
+				}
+				if (resolution.fatalError) {
+					return {
+						status: "failed",
+						error: resolution.fatalError,
+					};
+				}
+				if (resolution.advisoryState.status === "quota_cooldown") {
+					return {
+						status: "verified",
+						ref: `${snapshotPath}#advisory_quota_cooldown(until=${resolution.advisoryState.cooldown_until})`,
+						...(resolution.quotaEventDetail
+							? { detail: resolution.quotaEventDetail }
+							: {}),
 					};
 				}
 				return { status: "verified", ref: snapshotPath };
