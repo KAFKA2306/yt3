@@ -237,3 +237,24 @@ CREATE TABLE IF NOT EXISTS youtube_analytics_reach_reports (
     sha256 TEXT NOT NULL,
     downloaded_at TEXT NOT NULL
 );
+
+-- Channel-level YPP progress snapshots (official YouTube Data + Analytics APIs; 30-day retention).
+CREATE TABLE IF NOT EXISTS youtube_channel_ypp_snapshots (
+    channel_id TEXT NOT NULL,
+    snapshot_date TEXT NOT NULL,
+    subscriber_count INTEGER NOT NULL,
+    total_view_count INTEGER NOT NULL,
+    video_count INTEGER NOT NULL,
+    long_uploads_status TEXT,
+    vod_watch_time_hours_365d REAL NOT NULL,
+    shorts_watch_time_hours_365d REAL NOT NULL,
+    total_watch_time_hours_365d REAL NOT NULL,
+    shorts_views_90d INTEGER NOT NULL,
+    shorts_engaged_views_90d INTEGER,
+    vod_views_90d INTEGER NOT NULL,
+    net_subscribers_30d INTEGER NOT NULL,
+    views_30d INTEGER NOT NULL,
+    watch_time_hours_30d REAL NOT NULL,
+    recorded_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (channel_id, snapshot_date)
+);

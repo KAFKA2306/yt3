@@ -8,6 +8,10 @@ import {
 	parseCardMetricsRow,
 } from "../domain/youtube_analytics_cards.js";
 import {
+	analyticsAuthorizationCutoff,
+	MAX_AUTHORIZATION_AGE_DAYS,
+} from "../domain/youtube_analytics_policy.js";
+import {
 	buildAudienceRetentionQuery,
 	deriveAudienceWatchRatioAtThirtySeconds,
 	deriveAudienceWatchRatioAtThreeSeconds,
@@ -24,6 +28,8 @@ import {
 import {
 	createYouTubeOAuthClient,
 	getAnalyticsProfileForBucket,
+	YOUTUBE_PROFILES,
+	type YouTubeProfileName,
 } from "../domain/youtube_profiles.js";
 
 const DB_FILE = "db/evolution.db";
@@ -196,6 +202,37 @@ export function discoverVideos(baseDir = process.cwd()): PublishedVideo[] {
 				console.warn(
 					`Skipping unreadable receipt ${receiptPath}: ${(error as Error).message}`,
 				);
+			}
+			const shortStatePath = path.join(runDir, "shorts", "publish_state.json");
+			if (fs.existsSync(shortStatePath)) {
+				try {
+					const shortState = fs.readJsonSync(shortStatePath) as {
+						phase?: string;
+						short_video_id?: string;
+						channel_id?: string;
+						updated_at?: string;
+					};
+					if (
+						shortState.phase === "VERIFIED" &&
+						shortState.short_video_id &&
+						shortState.channel_id &&
+						shortState.updated_at
+					) {
+						videos.push({
+							runId: `${bucket}/${runName}#short`,
+							runDir: path.join(runDir, "shorts"),
+							channelId: shortState.channel_id,
+							videoId: shortState.short_video_id,
+							publishedAt: shortState.updated_at,
+							bucket,
+							privacyStatus: "public",
+						});
+					}
+				} catch (error) {
+					console.warn(
+						`Skipping unreadable short publish state ${shortStatePath}: ${(error as Error).message}`,
+					);
+				}
 			}
 		}
 	}
@@ -464,6 +501,175 @@ export function saveTrafficSourceSnapshot(
 	save();
 }
 
+export function ensureChannelYppSnapshotsTable(db: Database) {
+	db.exec(`
+		CREATE TABLE IF NOT EXISTS youtube_channel_ypp_snapshots (
+			channel_id TEXT NOT NULL,
+			snapshot_date TEXT NOT NULL,
+			subscriber_count INTEGER NOT NULL,
+			total_view_count INTEGER NOT NULL,
+			video_count INTEGER NOT NULL,
+			long_uploads_status TEXT,
+			vod_watch_time_hours_365d REAL NOT NULL,
+			shorts_watch_time_hours_365d REAL NOT NULL,
+			total_watch_time_hours_365d REAL NOT NULL,
+			shorts_views_90d INTEGER NOT NULL,
+			shorts_engaged_views_90d INTEGER,
+			vod_views_90d INTEGER NOT NULL,
+			net_subscribers_30d INTEGER NOT NULL,
+			views_30d INTEGER NOT NULL,
+			watch_time_hours_30d REAL NOT NULL,
+			recorded_at TEXT NOT NULL DEFAULT (datetime('now')),
+			PRIMARY KEY (channel_id, snapshot_date)
+		)
+	`);
+}
+
+export function purgeChannelYppSnapshots(
+	db: Database,
+	now = new Date(),
+	maxAgeDays = MAX_AUTHORIZATION_AGE_DAYS,
+): number {
+	ensureChannelYppSnapshotsTable(db);
+	const cutoff = analyticsAuthorizationCutoff(now, maxAgeDays)
+		.toISOString()
+		.replace("T", " ")
+		.replace("Z", "");
+	const result = db
+		.prepare("DELETE FROM youtube_channel_ypp_snapshots WHERE recorded_at < ?")
+		.run(cutoff);
+	return result.changes;
+}
+
+async function fetchAndSaveChannelYppSnapshot(
+	db: Database,
+	auth: InstanceType<typeof google.auth.OAuth2>,
+	expectedChannelId: string,
+	now = new Date(),
+): Promise<void> {
+	ensureChannelYppSnapshotsTable(db);
+	const youtube = google.youtube({ version: "v3", auth });
+	const youtubeAnalytics = google.youtubeAnalytics({ version: "v2", auth });
+	const ch = await youtube.channels.list({
+		mine: true,
+		part: ["id", "statistics", "status"],
+		maxResults: 1,
+	});
+	const item = ch.data.items?.[0];
+	if (!item?.id || item.id !== expectedChannelId) {
+		throw new Error(
+			`YPP snapshot channel mismatch: expected ${expectedChannelId}, got ${item?.id || "missing"}`,
+		);
+	}
+	const endDate = isoDate(now);
+	const start365 = isoDate(addUtcDays(now, -365));
+	const start90 = isoDate(addUtcDays(now, -90));
+	const start30 = isoDate(addUtcDays(now, -30));
+
+	const [r365, r90, r30] = await Promise.all([
+		youtubeAnalytics.reports.query({
+			ids: `channel==${expectedChannelId}`,
+			startDate: start365,
+			endDate,
+			dimensions: "creatorContentType",
+			metrics: "views,estimatedMinutesWatched",
+		}),
+		youtubeAnalytics.reports.query({
+			ids: `channel==${expectedChannelId}`,
+			startDate: start90,
+			endDate,
+			dimensions: "creatorContentType",
+			metrics: "views,engagedViews,estimatedMinutesWatched",
+		}),
+		youtubeAnalytics.reports.query({
+			ids: `channel==${expectedChannelId}`,
+			startDate: start30,
+			endDate,
+			metrics:
+				"views,estimatedMinutesWatched,subscribersGained,subscribersLost",
+		}),
+	]);
+
+	let vodMinutes365 = 0;
+	let shortsMinutes365 = 0;
+	let totalMinutes365 = 0;
+	for (const row of r365.data.rows ?? []) {
+		const contentType = String(row[0] ?? "");
+		const mins = Number(row[2] ?? 0);
+		totalMinutes365 += mins;
+		if (contentType === "videoOnDemand") vodMinutes365 += mins;
+		else if (contentType === "shorts") shortsMinutes365 += mins;
+	}
+
+	let shortsViews90 = 0;
+	let shortsEngagedViews90 = 0;
+	let vodViews90 = 0;
+	for (const row of r90.data.rows ?? []) {
+		const contentType = String(row[0] ?? "");
+		const views = Number(row[1] ?? 0);
+		const engaged = Number(row[2] ?? 0);
+		if (contentType === "shorts") {
+			shortsViews90 += views;
+			shortsEngagedViews90 += engaged;
+		} else if (contentType === "videoOnDemand") {
+			vodViews90 += views;
+		}
+	}
+
+	const row30 = r30.data.rows?.[0];
+	const views30 = Number(row30?.[0] ?? 0);
+	const minutes30 = Number(row30?.[1] ?? 0);
+	const subsGained30 = Number(row30?.[2] ?? 0);
+	const subsLost30 = Number(row30?.[3] ?? 0);
+
+	db.prepare(`
+		INSERT INTO youtube_channel_ypp_snapshots (
+			channel_id, snapshot_date, subscriber_count, total_view_count, video_count,
+			long_uploads_status, vod_watch_time_hours_365d, shorts_watch_time_hours_365d,
+			total_watch_time_hours_365d, shorts_views_90d, shorts_engaged_views_90d,
+			vod_views_90d, net_subscribers_30d, views_30d, watch_time_hours_30d, recorded_at
+		) VALUES (
+			$channel_id, $snapshot_date, $subscriber_count, $total_view_count, $video_count,
+			$long_uploads_status, $vod_watch_time_hours_365d, $shorts_watch_time_hours_365d,
+			$total_watch_time_hours_365d, $shorts_views_90d, $shorts_engaged_views_90d,
+			$vod_views_90d, $net_subscribers_30d, $views_30d, $watch_time_hours_30d, datetime('now')
+		) ON CONFLICT(channel_id, snapshot_date) DO UPDATE SET
+			subscriber_count = excluded.subscriber_count,
+			total_view_count = excluded.total_view_count,
+			video_count = excluded.video_count,
+			long_uploads_status = excluded.long_uploads_status,
+			vod_watch_time_hours_365d = excluded.vod_watch_time_hours_365d,
+			shorts_watch_time_hours_365d = excluded.shorts_watch_time_hours_365d,
+			total_watch_time_hours_365d = excluded.total_watch_time_hours_365d,
+			shorts_views_90d = excluded.shorts_views_90d,
+			shorts_engaged_views_90d = excluded.shorts_engaged_views_90d,
+			vod_views_90d = excluded.vod_views_90d,
+			net_subscribers_30d = excluded.net_subscribers_30d,
+			views_30d = excluded.views_30d,
+			watch_time_hours_30d = excluded.watch_time_hours_30d,
+			recorded_at = datetime('now')
+	`).run({
+		$channel_id: expectedChannelId,
+		$snapshot_date: endDate,
+		$subscriber_count: Number(item.statistics?.subscriberCount ?? 0),
+		$total_view_count: Number(item.statistics?.viewCount ?? 0),
+		$video_count: Number(item.statistics?.videoCount ?? 0),
+		$long_uploads_status: item.status?.longUploadsStatus ?? null,
+		$vod_watch_time_hours_365d: vodMinutes365 / 60,
+		$shorts_watch_time_hours_365d: shortsMinutes365 / 60,
+		$total_watch_time_hours_365d: totalMinutes365 / 60,
+		$shorts_views_90d: shortsViews90,
+		$shorts_engaged_views_90d: shortsEngagedViews90,
+		$vod_views_90d: vodViews90,
+		$net_subscribers_30d: subsGained30 - subsLost30,
+		$views_30d: views30,
+		$watch_time_hours_30d: minutes30 / 60,
+	});
+	console.log(
+		`[YPP_SNAPSHOT] channel=${expectedChannelId} subs=${item.statistics?.subscriberCount ?? 0} vod_365d_h=${(vodMinutes365 / 60).toFixed(2)} shorts_90d=${shortsViews90} long_uploads=${item.status?.longUploadsStatus ?? "unknown"}`,
+	);
+}
+
 export function purgeTrafficSourceAnalytics(
 	db: Database,
 	videoId: string,
@@ -601,6 +807,7 @@ async function main() {
 	}
 	const db = new Database(DB_FILE);
 	ensureAnalyticsColumns(db);
+	ensureChannelYppSnapshotsTable(db);
 	const hasCachedWindow = db.prepare(
 		"SELECT 1 FROM youtube_analytics WHERE video_id = ? AND age_window = ? LIMIT 1",
 	);
@@ -739,6 +946,35 @@ async function main() {
 					failures += 1;
 					console.error(
 						`[FAIL_CLOSED] ${video.videoId} (bucket=${video.bucket}): ${(error as Error).message}`,
+					);
+				}
+			}
+		}
+
+		for (const profileName of Object.keys(
+			YOUTUBE_PROFILES,
+		) as YouTubeProfileName[]) {
+			const profile = YOUTUBE_PROFILES[profileName];
+			try {
+				let authEntry = authCache.get(profileName);
+				if (!authEntry) {
+					authEntry = await createYouTubeOAuthClient(profileName);
+					authCache.set(profileName, authEntry);
+				}
+				await fetchAndSaveChannelYppSnapshot(
+					db,
+					authEntry.auth,
+					profile.expectedChannelId,
+				);
+			} catch (error) {
+				if (isYouTubeQuotaExceededError(error)) {
+					console.warn(
+						`[YPP_SNAPSHOT_QUOTA_DEFERRED] profile=${profileName}: ${(error as Error).message}`,
+					);
+				} else {
+					failures += 1;
+					console.error(
+						`[YPP_SNAPSHOT_FAIL] profile=${profileName}: ${(error as Error).message}`,
 					);
 				}
 			}

@@ -42,3 +42,19 @@ models:
         tests: [not_null]
       - name: traffic_source_type
         tests: [not_null]
+
+  - name: stg_youtube_channel_ypp_snapshots
+    description: "Normalized channel-level YPP progress snapshots at (channel_id, snapshot_date) grain."
+    columns:
+      - name: channel_snapshot_key
+        tests: [unique, not_null]
+      - name: channel_id
+        tests: [not_null]
+      - name: snapshot_date
+        tests: [not_null]
+      - name: subscriber_count
+        tests: [not_null]
+      - name: vod_watch_time_hours_365d
+        tests: [not_null]
+      - name: shorts_views_90d
+        tests: [not_null]
