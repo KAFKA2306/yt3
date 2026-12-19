@@ -853,22 +853,35 @@ function repairJson(text: string): string {
 	return cleaned;
 }
 
+export function jsonParseFailureDiagnostic(text: string, error: unknown): string {
+	const parserErrorClass =
+		error instanceof Error ? error.constructor.name : "UnknownError";
+	const message = error instanceof Error ? error.message : "";
+	const offset = message.match(/\bposition\s+(\d+)\b/i);
+	const lineColumn = message.match(/\bline\s+(\d+)\s+column\s+(\d+)\b/i);
+	const location = offset
+		? `parseOffset=${Number(offset[1])}`
+		: lineColumn
+			? `parseLine=${Number(lineColumn[1])} parseColumn=${Number(lineColumn[2])}`
+			: "parseLocation=unavailable";
+	return `JSON parse failed. parserErrorClass=${parserErrorClass} outputBytes=${Buffer.byteLength(text, "utf8")} ${location}`;
+}
+
 export function parseLlmJson<T>(text: string, schema?: z.ZodSchema<T>): T {
 	const repaired = repairJson(text);
+	let json: unknown;
 	try {
-		const json = JSON.parse(repaired);
-		return schema ? schema.parse(json) : (json as T);
+		json = JSON.parse(repaired);
 	} catch (err) {
 		Logger.error(
 			"SYSTEM",
 			"CORE",
 			"PARSE_FAIL",
-			`Failed to parse JSON. Error: ${err instanceof Error ? err.message : String(err)}`,
+			jsonParseFailureDiagnostic(text, err),
 		);
-		Logger.error("SYSTEM", "CORE", "PARSE_FAIL", `Original Text:\n${text}`);
-		Logger.error("SYSTEM", "CORE", "PARSE_FAIL", `Repaired Text:\n${repaired}`);
 		throw err;
 	}
+	return schema ? schema.parse(json) : (json as T);
 }
 export async function runMcpTool(
 	serverName: string,
