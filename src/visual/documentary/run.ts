@@ -29,13 +29,13 @@ export async function renderCinematicByosanMaster(input: {
 	);
 	const artDir = path.join(input.runDir, "media", "visual_art");
 	const imageConcurrency = Number.parseInt(
-		process.env.BYOSAN_CINEMATIC_IMAGE_CONCURRENCY ?? "2",
+		process.env.BYOSAN_CINEMATIC_IMAGE_CONCURRENCY ?? "1",
 		10,
 	);
 	await ensureCinematicImages({
 		plan,
 		artDir,
-		concurrency: Number.isFinite(imageConcurrency) ? imageConcurrency : 2,
+		concurrency: Number.isFinite(imageConcurrency) ? imageConcurrency : 1,
 		log,
 	});
 	const publicArtDir = path.join(artDir, "art");
