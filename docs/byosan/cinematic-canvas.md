@@ -15,7 +15,7 @@ source/feature_spec.json（台本・統計・セクション）
   media/video/visual_master.mp4 → 既存の composeFinal でナレーションと mux
 ```
 
-- **絵**: `codex-imagegen`（既存の ChatGPT ログイン、APIキー不要）で 16:9 の編集イラストを生成。プロンプトは plan に明記。画像は `media/visual_art/<file>` にキャッシュされ、再実行時は再利用される。
+- **絵**: `codex-imagegen`（既存の ChatGPT ログイン、APIキー不要）で 16:9 の編集イラストを生成。プロンプトは plan に明記。画像は `media/visual_art/<file>` にキャッシュされ、再実行時は再利用される。**注意: `codex-imagegen` は並列実行すると出力が混ざるため、既定は直列（`BYOSAN_CINEMATIC_IMAGE_CONCURRENCY=1`）。並列数を上げるのは並列安全な画像バックエンドに差し替えた場合のみ。**
 - **動き**: Remotion（既存依存 `remotion` / `@remotion/bundler` / `@remotion/renderer` をそのまま利用）。4K相当のUIではなく 1920×1080 に最適化。
 - **字幕**: 既存 TTS のチャンク（`planSpeechParts`）と wav 実尺から自動生成。下部セーフゾーンに最大2行。
 - **音声**: 映像には含めず、既存の `composeFinal`（ナレーション＋ベッド音＋loudnorm）をそのまま使う。
@@ -75,7 +75,7 @@ source/feature_spec.json（台本・統計・セクション）
 `source/cinematic_plan.json` を置いて `task byosan:interactive ...` を通常どおり実行するだけ。
 `produce_byosan_feature.ts` が plan の存在を検知して Cinematic Canvas 経路に入る。
 明示切替: `BYOSAN_VISUAL_ENGINE=cinematic`（強制）/ `BYOSAN_VISUAL_ENGINE=jizura`（強制JIZURA）。
-画像生成の並列数: `BYOSAN_CINEMATIC_IMAGE_CONCURRENCY`（既定2）、描画並列数: `BYOSAN_CINEMATIC_CONCURRENCY`（既定4）。
+画像生成の並列数: `BYOSAN_CINEMATIC_IMAGE_CONCURRENCY`（既定1・直列）、描画並列数: `BYOSAN_CINEMATIC_CONCURRENCY`（既定4）。
 
 ### 既存 run の音声から映像だけ作り直す
 ```bash
@@ -92,6 +92,6 @@ bun run src/scripts/render_cinematic_canvas.ts \
 - 57秒デモ: `sandbox/longform_sa/demo_op.mp4`（163秒で描画、15.6MB）。「見た目」の比較用。
 - フル尺は 30fps でおよそ実尺の 2〜3倍の描画時間（12コア/15GBで4並列の実測。並列数を上げると短縮可）。
 - Remotion は既存依存で、追加インストールは不要。Chrome は `/usr/bin/google-chrome`。
-- 画像生成は1枚あたり約1分（gpt-image-2・並列2なら10枚で約5分）。
+- 画像生成は1枚あたり約40〜70秒（gpt-image-2・直列）。10枚でおよそ7〜10分。
 - 実在人物の肖像に寄せない・文字を入れない、をプロンプト規約とする（`cinematic_demo_plan.json` 参照）。
 - デフォルトの日次 run は plan が無ければ従来どおり JIZURA。自動プラン生成はまだ入れていない（plan は都度オーダーメイド）。

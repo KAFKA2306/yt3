@@ -60,7 +60,9 @@ export async function ensureCinematicImages(input: {
 		else queue.push([key, spec]);
 	}
 	const reused = existing;
-	const concurrency = Math.max(1, input.concurrency ?? 2);
+	// codex-imagegen is not concurrency-safe (concurrent runs overwrite each other's output).
+	// Keep sequential by default; concurrency>1 is only for a concurrency-safe image backend.
+	const concurrency = Math.max(1, input.concurrency ?? 1);
 	const generated: string[] = [];
 	let cursor = 0;
 	const workers = Array.from(
