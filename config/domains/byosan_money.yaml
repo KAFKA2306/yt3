@@ -338,6 +338,26 @@ feature_production:
       - {from: "OI&E", to: "その他損益"}
       - {from: "Level 3", to: "レベルスリー"}
       - {from: "Q2", to: "第2四半期"}
+      - {from: "FTX Future Fund", to: "エフティーエックス・フューチャーファンド"}
+      - {from: "Future Fund", to: "フューチャーファンド"}
+      - {from: "Situational Awareness", to: "シチュエーショナル・アウェアネス"}
+      - {from: "Superalignment", to: "スーパーアライメント"}
+      - {from: "Emergent Ventures", to: "エマージェント・ベンチャーズ"}
+      - {from: "ChatGPT", to: "チャットジーピーティー"}
+      - {from: "OpenAI", to: "オープンエーアイ"}
+      - {from: "GPT-4", to: "ジーピーティーフォー"}
+      - {from: "GPT-2", to: "ジーピーティーツー"}
+      - {from: "HPMA", to: "エイチピーエムエー"}
+      - {from: "RSI", to: "アールエスアイ"}
+      - {from: "ASI", to: "エーエスアイ"}
+      - {from: "AGI", to: "エージーアイ"}
+      - {from: "OOM", to: "オーオーエム"}
+      - {from: "H100", to: "エイチひゃく"}
+      - {from: "SKハイニクス", to: "エスケーハイニクス"}
+      - {from: "NISA", to: "ニーサ"}
+      - {from: "FTX", to: "エフティーエックス"}
+      - {from: "LP", to: "エルピー"}
+      - {from: "13F", to: "じゅうさんエフ"}
       - {from: "%", to: "パーセント"}
       - {from: "$", to: ""}
     voice_controls: {speedScale: 0.95, pitchScale: -0.02, intonationScale: 1.08, volumeScale: 1.0, prePhonemeLength: 0.08, postPhonemeLength: 0.3, pauseLengthScale: 1.15, outputSamplingRate: 48000}
