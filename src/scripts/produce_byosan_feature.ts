@@ -49,6 +49,7 @@ import {
 	TtsOrchestrator,
 	type TtsVoiceControls,
 } from "../io/utils/tts_orchestrator.js";
+import { renderCinematicByosanMaster } from "../visual/documentary/run.js";
 
 type FeatureSegment = ByosanFeatureSegment;
 
@@ -1083,6 +1084,27 @@ async function main(): Promise<void> {
 			cursor,
 			visualPath,
 		);
+	} else if (
+		process.env.BYOSAN_VISUAL_ENGINE === "cinematic" ||
+		(process.env.BYOSAN_VISUAL_ENGINE !== "jizura" &&
+			(await fs.pathExists(
+				path.join(runDir, RUN.source_dir, "cinematic_plan.json"),
+			)))
+	) {
+		await renderCinematicByosanMaster({
+			spec,
+			timed: timed.map((segment) => ({
+				index: segment.index,
+				sourceSegmentIndex: segment.sourceSegmentIndex,
+				partIndex: segment.partIndex,
+				text: segment.text,
+				duration: segment.duration,
+				start: segment.start,
+			})),
+			totalSeconds: cursor,
+			runDir,
+			visualPath,
+		});
 	} else {
 		const pivotIndex = selectByosanVisualPivotIndex(spec.segments);
 		const lastPart = timed[timed.length - 1];
