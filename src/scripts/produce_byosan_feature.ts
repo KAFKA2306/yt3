@@ -1105,27 +1105,60 @@ async function main(): Promise<void> {
 		const openingSegment = spec.segments[0];
 		if (!openingSegment)
 			throw new Error("BYOSAN_JIZURA_OPENING_SEGMENT_MISSING");
-		const openingStats = resolveByosanJizuraOpeningStats(openingSegment.stats);
 		const compact = (value: string) => Array.from(value).slice(0, 14).join("");
-		const vix =
-			openingStats.find((item) => /vix/i.test(item.label)) ?? openingStats[0];
-		const result = openingStats.find((item) => item !== vix) ?? openingStats[1];
-		if (!vix || !result) throw new Error("BYOSAN_JIZURA_OPENING_STATS_MISSING");
-		const dateParts = spec.runId.match(/20\d{2}-(\d{2})-(\d{2})/);
-		const dateLabel = dateParts
-			? `${Number(dateParts[1])}/${Number(dateParts[2])}`
-			: "今朝";
-		const openingCues = [
-			{ start: 0, cue: `今朝の要点 | ${dateLabel}` },
-			{ start: 0.6, cue: `${vix.label} ${vix.value}` },
-			{ start: 1.2, cue: `${result.label} ${result.value}` },
-			{ start: 1.8, cue: "恐怖後に反発" },
-			{ start: 2.8, cue: `${vix.value} → ${result.value}` },
-		];
-		for (const [index, { start, cue }] of openingCues.entries()) {
+		let legacyOpeningStats: FeatureSegment["stats"] | undefined;
+		const openingCues =
+			spec.openingCues !== undefined
+				? (() => {
+						const starts = [0, 0.6, 1.2, 1.8, 2.8];
+						const values = spec.openingCues;
+						return values.map((cue, index) => ({
+							start: starts[index] ?? 0,
+							duration:
+								index === values.length - 1
+									? openingDuration - (starts[index] ?? 0)
+									: (starts[index + 1] ?? openingDuration) -
+										(starts[index] ?? 0),
+							cue,
+						}));
+					})()
+				: (() => {
+						const openingStats = resolveByosanJizuraOpeningStats(
+							openingSegment.stats,
+						);
+						legacyOpeningStats = openingStats;
+						const vix =
+							openingStats.find((item) => /vix/i.test(item.label)) ??
+							openingStats[0];
+						const result =
+							openingStats.find((item) => item !== vix) ?? openingStats[1];
+						if (!vix || !result)
+							throw new Error("BYOSAN_JIZURA_OPENING_STATS_MISSING");
+						const dateParts = spec.runId.match(/20\d{2}-(\d{2})-(\d{2})/);
+						const dateLabel = dateParts
+							? `${Number(dateParts[1])}/${Number(dateParts[2])}`
+							: "今朝";
+						return [
+							{ start: 0, duration: 0.6, cue: `今朝の要点 | ${dateLabel}` },
+							{ start: 0.6, duration: 0.6, cue: `${vix.label} ${vix.value}` },
+							{
+								start: 1.2,
+								duration: 0.6,
+								cue: `${result.label} ${result.value}`,
+							},
+							{ start: 1.8, duration: 0.6, cue: "恐怖後に反発" },
+							{
+								start: 2.8,
+								duration: 1.0,
+								cue: `${vix.value} → ${result.value}`,
+							},
+						];
+					})();
+		const openingStats = legacyOpeningStats ?? openingSegment.stats;
+		for (const [index, { start, duration, cue }] of openingCues.entries()) {
 			jizuraCues.push({
 				start,
-				duration: index === 4 ? openingDuration - start : 0.6,
+				duration,
 				headline: compact(cue),
 				stats: openingStats,
 				cue: compact(cue),
@@ -1211,12 +1244,15 @@ async function main(): Promise<void> {
 			if (pivot) pivotCueAdded = true;
 			chunkBeatIndex += 1;
 		}
+		const closingCue = spec.closingCue ?? "予測・実績・見通し";
 		jizuraCues.push({
 			start: finalCueStart,
 			duration: cursor - finalCueStart,
-			headline: "予測・実績・見通しを分ける",
+			headline: spec.closingCue
+				? compact(spec.closingCue)
+				: "予測・実績・見通しを分ける",
 			stats: [],
-			cue: "予測・実績・見通し",
+			cue: compact(closingCue),
 			source_index: spec.segments.length,
 			part_index: 0,
 			part_count: 1,

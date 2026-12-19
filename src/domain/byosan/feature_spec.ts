@@ -129,6 +129,8 @@ const ByosanNarrativeSchema = z.object({
 	audiencePayoff: z.string().min(1),
 });
 
+const ByosanJizuraCueSchema = z.string().min(1).max(16);
+
 export const ByosanFeatureSpecSchema = z.object({
 	schemaVersion: z.literal("byosan_feature_v1"),
 	runId: z.string().regex(/^byosan_money\/\d{4}-\d{2}-\d{2}[a-zA-Z0-9_-]*$/),
@@ -138,6 +140,8 @@ export const ByosanFeatureSpecSchema = z.object({
 	title: z.string().min(1).max(100),
 	descriptionLead: z.string().min(1),
 	descriptionBullets: z.array(z.string().min(1)).min(1),
+	openingCues: z.array(ByosanJizuraCueSchema).min(3).max(5).optional(),
+	closingCue: ByosanJizuraCueSchema.optional(),
 	hookPromises: z.array(z.string().min(1)).optional(),
 	production: ByosanProductionPlanSchema.optional(),
 	packaging: ByosanPackagingSchema.optional(),

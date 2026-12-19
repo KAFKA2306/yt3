@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import subprocess
 import sys
 import tempfile
@@ -312,7 +313,9 @@ def render(audio: Path, timeline_path: Path, output: Path) -> None:
             scene_ms = round((time.monotonic() - started) * 1000)
             print(f"[byosan-stage] stage=jizura_scene_generation elapsed_ms={scene_ms}", flush=True)
             export_started = time.monotonic()
-            with page.expect_download(timeout=1_800_000) as download:
+            with page.expect_download(
+                timeout=int(os.environ.get("BYOSAN_JIZURA_EXPORT_TIMEOUT_MS", "7200000"))
+            ) as download:
                 page.click("#eMP4")
             download.value.save_as(str(output))
             export_ms = round((time.monotonic() - export_started) * 1000)
