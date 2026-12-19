@@ -402,15 +402,18 @@ export async function invokeCodexStructured<T, U = T>(
 			attempt,
 		);
 		let validated: U;
+		let parsingJson = true;
 		try {
-			const value = parseLlmJson(text, request.schema);
+			const parsed = parseLlmJson(text);
+			parsingJson = false;
+			const value = request.schema.parse(parsed);
 			validated = request.validate
 				? request.validate(value)
 				: (value as unknown as U);
 		} catch (error) {
 			const message = error instanceof Error ? error.message : String(error);
 			const isZod = error instanceof z.ZodError;
-			const isJsonParseError = error instanceof SyntaxError;
+			const isJsonParseError = parsingJson && error instanceof SyntaxError;
 			const safeParseDiagnostic = isJsonParseError
 				? jsonParseFailureDiagnostic(text, error)
 				: undefined;
@@ -433,7 +436,7 @@ export async function invokeCodexStructured<T, U = T>(
 				attempt,
 				"FAIL",
 				validationErrors,
-				isJsonParseError ? undefined : text,
+				error instanceof SyntaxError ? undefined : text,
 			);
 			continue;
 		}
