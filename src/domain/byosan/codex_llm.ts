@@ -5,6 +5,7 @@ import fs from "fs-extra";
 import { z } from "zod";
 import {
 	formatZodIssuesForRetry,
+	jsonParseFailureDiagnostic,
 	loadConfig,
 	parseLlmJson,
 	redactLlmEvidence,
@@ -378,7 +379,7 @@ export async function invokeCodexStructured<T, U = T>(
 		attempt: number,
 		status: "PASS" | "FAIL",
 		validationErrors: string[],
-		output: string,
+	output?: string,
 	): void =>
 		appendCodexLog(request.logPath, {
 			event: "validation",
@@ -388,7 +389,7 @@ export async function invokeCodexStructured<T, U = T>(
 			status,
 			endedAt: new Date().toISOString(),
 			validationErrors,
-			output: redactLlmEvidence(output),
+			...(output === undefined ? {} : { output: redactLlmEvidence(output) }),
 		});
 
 	for (let attempt = 1; attempt <= maxAttempts; attempt++) {
@@ -400,6 +401,42 @@ export async function invokeCodexStructured<T, U = T>(
 			),
 			attempt,
 		);
+		let validated: U;
+		try {
+			const value = parseLlmJson(text, request.schema);
+			validated = request.validate
+				? request.validate(value)
+				: (value as unknown as U);
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			const isZod = error instanceof z.ZodError;
+			const isJsonParseError = error instanceof SyntaxError;
+			const safeParseDiagnostic = isJsonParseError
+				? jsonParseFailureDiagnostic(text, error)
+				: undefined;
+			lastValidationError = isZod
+				? formatZodIssuesForRetry(error)
+				: (safeParseDiagnostic ?? message);
+			const validationErrors = isZod
+				? lastValidationError.split("\n")
+				: isJsonParseError
+					? [safeParseDiagnostic!]
+					: message.split("; ");
+			attempts.push({
+				attempt,
+				status: "FAIL",
+				failureClass: "SEMANTIC_VALIDATION",
+				details: (safeParseDiagnostic ?? redactLlmEvidence(message)).slice(0, 500),
+			});
+			persist();
+			logValidation(
+				attempt,
+				"FAIL",
+				validationErrors,
+				isJsonParseError ? undefined : text,
+			);
+			continue;
+		}
 		if (request.rawResponseDir) {
 			fs.outputJsonSync(
 				path.join(request.rawResponseDir, `attempt-${attempt}.json`),
@@ -411,29 +448,6 @@ export async function invokeCodexStructured<T, U = T>(
 				},
 				{ spaces: 2 },
 			);
-		}
-		let validated: U;
-		try {
-			const value = parseLlmJson(text, request.schema);
-			validated = request.validate
-				? request.validate(value)
-				: (value as unknown as U);
-		} catch (error) {
-			const message = error instanceof Error ? error.message : String(error);
-			const isZod = error instanceof z.ZodError;
-			lastValidationError = isZod ? formatZodIssuesForRetry(error) : message;
-			const validationErrors = isZod
-				? lastValidationError.split("\n")
-				: message.split("; ");
-			attempts.push({
-				attempt,
-				status: "FAIL",
-				failureClass: "SEMANTIC_VALIDATION",
-				details: redactLlmEvidence(message).slice(0, 500),
-			});
-			persist();
-			logValidation(attempt, "FAIL", validationErrors, text);
-			continue;
 		}
 		attempts.push({ attempt, status: "PASS" });
 		persist();
