@@ -102,6 +102,38 @@ show_processes() {
   echo "GPU compute processes: $output" >&2
 }
 
+log_admission_refusal() {
+  local log_path="$1"
+  local timestamp process_output query_status=0 pid process_name extra
+  timestamp="$(date -u --iso-8601=seconds)"
+  process_output="$(/usr/lib/wsl/lib/nvidia-smi --query-compute-apps=pid,process_name --format=csv,noheader,nounits 2>/dev/null)" || query_status=$?
+
+  if ((query_status != 0)); then
+    process_output="unavailable,unavailable"
+  elif [[ -z "$process_output" ]]; then
+    process_output="none,none"
+  fi
+
+  while IFS=',' read -r pid process_name extra; do
+    pid="${pid//[[:space:]]/}"
+    if [[ "$pid" == "none" || "$pid" == "unavailable" ]]; then
+      process_name="$pid"
+    elif [[ ! "$pid" =~ ^[0-9]+$ ]]; then
+      pid="unavailable"
+      process_name="unavailable"
+    else
+      process_name="${process_name#"${process_name%%[![:space:]]*}"}"
+      process_name="${process_name%"${process_name##*[![:space:]]}"}"
+      process_name="${process_name##*/}"
+      process_name="${process_name//[!A-Za-z0-9._-]/_}"
+      [[ -n "$process_name" ]] || process_name="unknown"
+    fi
+    printf 'timestamp=%s used_mib=%s free_mib=%s total_mib=%s required_mib=%s compute_pid=%s process_basename=%s\n' \
+      "$timestamp" "$used" "$free" "$total" "$threshold" "$pid" "$process_name" |
+      tee -a "$log_path" >&2
+  done <<< "$process_output"
+}
+
 cleanup() {
   local status=$?
   trap - EXIT TERM INT
@@ -144,8 +176,12 @@ gpu_state="$(show_gpu_state)" || {
 }
 read -r total used free <<< "$gpu_state"
 if ((free < threshold)); then
-  echo "GPU admission refused: used=${used} MiB free=${free} MiB total=${total} MiB required_free=${threshold} MiB" >&2
-  show_processes
+  if [[ -n "${YT3_GPU_ADMISSION_LOG:-}" ]]; then
+    log_admission_refusal "$YT3_GPU_ADMISSION_LOG"
+  else
+    echo "GPU admission refused: used=${used} MiB free=${free} MiB total=${total} MiB required_free=${threshold} MiB" >&2
+    show_processes
+  fi
   exit 1
 fi
 echo "GPU admission passed: used=${used} MiB free=${free} MiB total=${total} MiB required_free=${threshold} MiB"

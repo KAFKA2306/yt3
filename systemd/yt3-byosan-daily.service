@@ -11,4 +11,5 @@ WorkingDirectory=/home/kafka/2511youtuber/v3/yt3
 Environment=PATH=/home/kafka/.local/bin:/home/kafka/.bun/bin:/snap/bin:/usr/lib/wsl/lib:/usr/local/bin:/usr/bin:/bin
 Environment=HOME=/home/kafka
 Environment=YT3_MIN_FREE_VRAM_MIB=9000
+Environment=YT3_GPU_ADMISSION_LOG=/home/kafka/2511youtuber/v3/yt3/logs/byosan_publish_daily.log
 ExecStart=/home/kafka/2511youtuber/v3/yt3/scripts/run_with_gpu_exclusive.sh /usr/bin/bash -c 'exec >> logs/byosan_publish_daily.log 2>&1; task byosan:publish-daily'
