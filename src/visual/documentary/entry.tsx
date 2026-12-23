@@ -21,13 +21,6 @@ import {
 	useVideoConfig,
 } from "remotion";
 import { recommendMotionForTemplate } from "./patterns.js";
-import { computeStatFontSize, splitJapaneseCaptionLines } from "./text.js";
-import {
-	type CinematicBrandTheme,
-	type CinematicFormatSpec,
-	resolveBrandTheme,
-	resolveFormatSpec,
-} from "./themes.js";
 import type {
 	CinematicCaption,
 	CinematicCaptionStyle,
@@ -38,6 +31,13 @@ import type {
 	CinematicStat,
 	CinematicTransitionPreset,
 } from "./schema.js";
+import { computeStatFontSize, splitJapaneseCaptionLines } from "./text.js";
+import {
+	type CinematicBrandTheme,
+	type CinematicFormatSpec,
+	resolveBrandTheme,
+	resolveFormatSpec,
+} from "./themes.js";
 
 const C = {
 	ivory: "#F7F5EF",
@@ -59,6 +59,22 @@ const SANS = '"Noto Sans CJK JP", "Noto Sans JP", sans-serif';
 const SERIF = '"Noto Serif CJK JP", "Noto Serif JP", serif';
 
 const clamp = { extrapolateLeft: "clamp", extrapolateRight: "clamp" } as const;
+
+// Keys come from each item's own identity. A repeated identity gets an occurrence
+// count, so keys stay unique even when the data repeats; the index is returned only
+// for timing and is never part of a key.
+function keyedByIdentity<T>(
+	items: readonly T[],
+	identityOf: (item: T) => string,
+) {
+	const seen = new Map<string, number>();
+	return items.map((item, index) => {
+		const identity = identityOf(item);
+		const occurrence = seen.get(identity) ?? 0;
+		seen.set(identity, occurrence + 1);
+		return { key: `${identity}#${occurrence}`, item, index };
+	});
+}
 
 type SceneOf<T extends CinematicRenderScene["template"]> = Extract<
 	CinematicRenderScene,
@@ -1158,7 +1174,12 @@ const MotionFrame: React.FC<{
 	children: React.ReactNode;
 }> = ({ scene, duration, children }) => {
 	const frame = useCurrentFrame();
-	const progress = interpolate(frame, [0, Math.max(1, duration)], [0, 1], clamp);
+	const progress = interpolate(
+		frame,
+		[0, Math.max(1, duration)],
+		[0, 1],
+		clamp,
+	);
 	const preset = scene.motion ?? recommendMotionForTemplate(scene.template);
 	const highlight = scene.highlight ?? "none";
 	const sweepX = interpolate(frame, [0, 22], [-30, 130], clamp);
@@ -1173,9 +1194,7 @@ const MotionFrame: React.FC<{
 	return (
 		<AbsoluteFill style={{ overflow: "hidden" }}>
 			<AbsoluteFill
-				style={
-					scene.template === "hero" ? {} : motionStyle(preset, progress)
-				}
+				style={scene.template === "hero" ? {} : motionStyle(preset, progress)}
 			>
 				{children}
 			</AbsoluteFill>
@@ -1242,25 +1261,65 @@ const LineChartScene: React.FC<{
 		coords.length >= 2
 			? `${pathD} L ${coords[coords.length - 1]!.x.toFixed(1)} ${chartH} L ${coords[0]!.x.toFixed(1)} ${chartH} Z`
 			: "";
-	const reveal = interpolate(frame, [6, Math.max(24, Math.min(54, duration * 0.5))], [0, 1], clamp);
+	const reveal = interpolate(
+		frame,
+		[6, Math.max(24, Math.min(54, duration * 0.5))],
+		[0, 1],
+		clamp,
+	);
 	const evolved = evolvePath(reveal, pathD);
 	const unit = scene.unit ?? "";
 	const areaGradId = `area-${scene.id}`;
 	return (
-		<AbsoluteFill style={{ fontFamily: SANS, opacity: fadeEnvelope(frame, duration) }}>
+		<AbsoluteFill
+			style={{ fontFamily: SANS, opacity: fadeEnvelope(frame, duration) }}
+		>
 			<Backdrop tone={tone} frame={frame} duration={duration} />
-			<div style={{ position: "absolute", left: 140, right: 140, top: 120, zIndex: 10 }}>
+			<div
+				style={{
+					position: "absolute",
+					left: 140,
+					right: 140,
+					top: 120,
+					zIndex: 10,
+				}}
+			>
 				{scene.kicker ? <Kicker text={scene.kicker} color={bg.soft} /> : null}
 				<Lift delay={0}>
-					<div style={{ fontSize: 64, fontWeight: 800, color: bg.ink, letterSpacing: -1, marginTop: 10 }}>
+					<div
+						style={{
+							fontSize: 64,
+							fontWeight: 800,
+							color: bg.ink,
+							letterSpacing: -1,
+							marginTop: 10,
+						}}
+					>
 						{scene.title}
 					</div>
 				</Lift>
-				<div style={{ marginTop: 48, position: "relative", width: chartW, height: chartH + 100 }}>
-					<svg width={chartW} height={chartH + 40} viewBox={`0 -20 ${chartW} ${chartH + 40}`} style={{ overflow: "visible" }}>
+				<div
+					style={{
+						marginTop: 48,
+						position: "relative",
+						width: chartW,
+						height: chartH + 100,
+					}}
+				>
+					<svg
+						aria-hidden="true"
+						width={chartW}
+						height={chartH + 40}
+						viewBox={`0 -20 ${chartW} ${chartH + 40}`}
+						style={{ overflow: "visible" }}
+					>
 						<defs>
 							<linearGradient id={areaGradId} x1="0" y1="0" x2="0" y2="1">
-								<stop offset="0%" stopColor={accent} stopOpacity={dark ? 0.30 : 0.22} />
+								<stop
+									offset="0%"
+									stopColor={accent}
+									stopOpacity={dark ? 0.3 : 0.22}
+								/>
 								<stop offset="100%" stopColor={accent} stopOpacity={0.02} />
 							</linearGradient>
 						</defs>
@@ -1273,7 +1332,9 @@ const LineChartScene: React.FC<{
 									y1={y}
 									x2={chartW}
 									y2={y}
-									stroke={dark ? "rgba(234,242,255,0.14)" : "rgba(23,35,63,0.10)"}
+									stroke={
+										dark ? "rgba(234,242,255,0.14)" : "rgba(23,35,63,0.10)"
+									}
 									strokeWidth={2}
 									strokeDasharray={t === 1 ? undefined : "6 8"}
 								/>
@@ -1292,53 +1353,71 @@ const LineChartScene: React.FC<{
 							strokeDasharray={evolved.strokeDasharray}
 							strokeDashoffset={evolved.strokeDashoffset}
 						/>
-						{coords.map((c, i) => {
-							const appear = spring({
-								frame: Math.max(0, frame - (10 + i * 4)),
-								fps,
-								config: { damping: 16, mass: 0.7 },
-							});
-							const isHL = Boolean(c.highlight);
-							return (
-								<g key={`${c.label}-${i}`} opacity={interpolate(appear, [0, 1], [0, 1], clamp)}>
-									{isHL ? (
-										<circle cx={c.x} cy={c.y} r={22} fill={accent} opacity={0.22} />
-									) : null}
-									<circle
-										cx={c.x}
-										cy={c.y}
-										r={isHL ? 11 : 7}
-										fill={isHL ? accent : dark ? C.white : C.paper}
-										stroke={accent}
-										strokeWidth={4}
-									/>
-									<text
-										x={c.x}
-										y={c.y - 24}
-										textAnchor="middle"
-										fill={isHL ? accent : bg.ink}
-										fontSize={isHL ? 30 : 24}
-										fontWeight={800}
+						{keyedByIdentity(coords, (c) => `${c.label}@${c.x.toFixed(1)}`).map(
+							({ key, item: c, index: i }) => {
+								const appear = spring({
+									frame: Math.max(0, frame - (10 + i * 4)),
+									fps,
+									config: { damping: 16, mass: 0.7 },
+								});
+								const isHL = Boolean(c.highlight);
+								return (
+									<g
+										key={key}
+										opacity={interpolate(appear, [0, 1], [0, 1], clamp)}
 									>
-										{`${c.value.toLocaleString("ja-JP")}${unit}`}
-									</text>
-									<text
-										x={c.x}
-										y={chartH + 46}
-										textAnchor="middle"
-										fill={bg.soft}
-										fontSize={24}
-										fontWeight={600}
-									>
-										{c.label}
-									</text>
-								</g>
-							);
-						})}
+										{isHL ? (
+											<circle
+												cx={c.x}
+												cy={c.y}
+												r={22}
+												fill={accent}
+												opacity={0.22}
+											/>
+										) : null}
+										<circle
+											cx={c.x}
+											cy={c.y}
+											r={isHL ? 11 : 7}
+											fill={isHL ? accent : dark ? C.white : C.paper}
+											stroke={accent}
+											strokeWidth={4}
+										/>
+										<text
+											x={c.x}
+											y={c.y - 24}
+											textAnchor="middle"
+											fill={isHL ? accent : bg.ink}
+											fontSize={isHL ? 30 : 24}
+											fontWeight={800}
+										>
+											{`${c.value.toLocaleString("ja-JP")}${unit}`}
+										</text>
+										<text
+											x={c.x}
+											y={chartH + 46}
+											textAnchor="middle"
+											fill={bg.soft}
+											fontSize={24}
+											fontWeight={600}
+										>
+											{c.label}
+										</text>
+									</g>
+								);
+							},
+						)}
 					</svg>
 				</div>
 				{scene.footnote ? (
-					<div style={{ marginTop: 18, fontSize: 24, color: bg.soft, fontWeight: 500 }}>
+					<div
+						style={{
+							marginTop: 18,
+							fontSize: 24,
+							color: bg.soft,
+							fontWeight: 500,
+						}}
+					>
 						{scene.footnote}
 					</div>
 				) : null}
@@ -1359,12 +1438,30 @@ const TimelineScene: React.FC<{
 	const events = scene.events;
 	const lineProgress = interpolate(frame, [4, 28], [0, 1], clamp);
 	return (
-		<AbsoluteFill style={{ fontFamily: SANS, opacity: fadeEnvelope(frame, duration) }}>
+		<AbsoluteFill
+			style={{ fontFamily: SANS, opacity: fadeEnvelope(frame, duration) }}
+		>
 			<Backdrop tone={tone} frame={frame} duration={duration} />
-			<div style={{ position: "absolute", left: 120, right: 120, top: 120, zIndex: 10 }}>
+			<div
+				style={{
+					position: "absolute",
+					left: 120,
+					right: 120,
+					top: 120,
+					zIndex: 10,
+				}}
+			>
 				{scene.kicker ? <Kicker text={scene.kicker} color={bg.soft} /> : null}
 				<Lift delay={0}>
-					<div style={{ fontSize: 64, fontWeight: 800, color: bg.ink, letterSpacing: -1, marginTop: 10 }}>
+					<div
+						style={{
+							fontSize: 64,
+							fontWeight: 800,
+							color: bg.ink,
+							letterSpacing: -1,
+							marginTop: 10,
+						}}
+					>
 						{scene.title}
 					</div>
 				</Lift>
@@ -1382,81 +1479,116 @@ const TimelineScene: React.FC<{
 								: "linear-gradient(90deg,#17233F,#7BA7E1,#E8A23D)",
 						}}
 					/>
-					<div style={{ display: "flex", justifyContent: "space-between", gap: 28 }}>
-						{events.map((ev, i) => {
-							const s = spring({
-								frame: Math.max(0, frame - (8 + i * 7)),
-								fps,
-								config: { damping: 16, mass: 0.8 },
-							});
-							const opacity = interpolate(s, [0, 1], [0, 1], clamp);
-							const y = interpolate(s, [0, 1], [28, 0]);
-							const isHL = Boolean(ev.highlight);
-							return (
-								<div
-									key={`${ev.date}-${i}`}
-									style={{
-										flex: 1,
-										opacity,
-										transform: `translateY(${y}px)`,
-										display: "flex",
-										flexDirection: "column",
-										alignItems: "flex-start",
-									}}
-								>
+					<div
+						style={{
+							display: "flex",
+							justifyContent: "space-between",
+							gap: 28,
+						}}
+					>
+						{keyedByIdentity(events, (ev) => ev.date).map(
+							({ key, item: ev, index: i }) => {
+								const s = spring({
+									frame: Math.max(0, frame - (8 + i * 7)),
+									fps,
+									config: { damping: 16, mass: 0.8 },
+								});
+								const opacity = interpolate(s, [0, 1], [0, 1], clamp);
+								const y = interpolate(s, [0, 1], [28, 0]);
+								const isHL = Boolean(ev.highlight);
+								return (
 									<div
+										key={key}
 										style={{
-											fontSize: 28,
-											fontWeight: 800,
-											color: isHL ? accentOf("danger") : bg.soft,
-											marginBottom: 42,
-											height: 36,
+											flex: 1,
+											opacity,
+											transform: `translateY(${y}px)`,
+											display: "flex",
+											flexDirection: "column",
+											alignItems: "flex-start",
 										}}
 									>
-										{ev.date}
-									</div>
-									<div
-										style={{
-											width: isHL ? 28 : 20,
-											height: isHL ? 28 : 20,
-											borderRadius: 999,
-											background: isHL ? accentOf("danger") : dark ? C.white : C.ink,
-											boxShadow: isHL ? "0 0 0 10px rgba(247,183,193,0.35)" : "none",
-											marginTop: isHL ? -4 : 0,
-											marginBottom: 28,
-										}}
-									/>
-									<div
-										style={{
-											padding: "20px 22px",
-											borderRadius: 18,
-											width: "100%",
-											background: isHL
-												? dark
-													? "rgba(247,183,193,0.16)"
-													: "rgba(247,183,193,0.22)"
-												: dark
-													? "rgba(255,255,255,0.08)"
-													: "rgba(255,255,255,0.78)",
-											border: `2px solid ${isHL ? accentOf("danger") : dark ? "rgba(255,255,255,0.14)" : "rgba(23,35,63,0.08)"}`,
-										}}
-									>
-										<div style={{ fontSize: 30, fontWeight: 800, color: bg.ink, lineHeight: 1.3 }}>
-											{ev.label}
+										<div
+											style={{
+												fontSize: 28,
+												fontWeight: 800,
+												color: isHL ? accentOf("danger") : bg.soft,
+												marginBottom: 42,
+												height: 36,
+											}}
+										>
+											{ev.date}
 										</div>
-										{ev.detail ? (
-											<div style={{ fontSize: 22, color: bg.soft, marginTop: 10, lineHeight: 1.45 }}>
-												{ev.detail}
+										<div
+											style={{
+												width: isHL ? 28 : 20,
+												height: isHL ? 28 : 20,
+												borderRadius: 999,
+												background: isHL
+													? accentOf("danger")
+													: dark
+														? C.white
+														: C.ink,
+												boxShadow: isHL
+													? "0 0 0 10px rgba(247,183,193,0.35)"
+													: "none",
+												marginTop: isHL ? -4 : 0,
+												marginBottom: 28,
+											}}
+										/>
+										<div
+											style={{
+												padding: "20px 22px",
+												borderRadius: 18,
+												width: "100%",
+												background: isHL
+													? dark
+														? "rgba(247,183,193,0.16)"
+														: "rgba(247,183,193,0.22)"
+													: dark
+														? "rgba(255,255,255,0.08)"
+														: "rgba(255,255,255,0.78)",
+												border: `2px solid ${isHL ? accentOf("danger") : dark ? "rgba(255,255,255,0.14)" : "rgba(23,35,63,0.08)"}`,
+											}}
+										>
+											<div
+												style={{
+													fontSize: 30,
+													fontWeight: 800,
+													color: bg.ink,
+													lineHeight: 1.3,
+												}}
+											>
+												{ev.label}
 											</div>
-										) : null}
+											{ev.detail ? (
+												<div
+													style={{
+														fontSize: 22,
+														color: bg.soft,
+														marginTop: 10,
+														lineHeight: 1.45,
+													}}
+												>
+													{ev.detail}
+												</div>
+											) : null}
+										</div>
 									</div>
-								</div>
-							);
-						})}
+								);
+							},
+						)}
 					</div>
 				</div>
 				{scene.footnote ? (
-					<div style={{ marginTop: 16, fontSize: 24, color: bg.soft, fontWeight: 500 }}>
+					<div
+						style={{
+							marginTop: 16,
+							fontSize: 24,
+							color: bg.soft,
+							fontWeight: 500,
+						}}
+					>
 						{scene.footnote}
 					</div>
 				) : null}
@@ -1498,11 +1630,11 @@ const AudioWaveformBarsLive: React.FC<{
 				height,
 			}}
 		>
-			{values.map((v, i) => {
+			{keyedByIdentity(values, (v) => String(v)).map(({ key, item: v }) => {
 				const h = Math.max(8, Math.min(height, v * height * 2.2));
 				return (
 					<div
-						key={i}
+						key={key}
 						style={{
 							width: 10,
 							height: h,
@@ -1544,11 +1676,16 @@ const AudioWaveformBars: React.FC<{
 				height,
 			}}
 		>
-			{Array.from({ length: barCount }, (_, i) => {
-				const v = 0.18 + 0.32 * Math.abs(Math.sin(frame * 0.14 + i * 0.42));
+			{keyedByIdentity(
+				Array.from(
+					{ length: barCount },
+					(_, i) => 0.18 + 0.32 * Math.abs(Math.sin(frame * 0.14 + i * 0.42)),
+				),
+				(v) => String(v),
+			).map(({ key, item: v }) => {
 				return (
 					<div
-						key={i}
+						key={key}
 						style={{
 							width: 10,
 							height: Math.max(8, v * height),
@@ -1572,7 +1709,9 @@ const AudiogramScene: React.FC<{
 	const tone = scene.tone ?? "dark";
 	const bg = bgOf(tone);
 	return (
-		<AbsoluteFill style={{ fontFamily: SANS, opacity: fadeEnvelope(frame, duration) }}>
+		<AbsoluteFill
+			style={{ fontFamily: SANS, opacity: fadeEnvelope(frame, duration) }}
+		>
 			<Backdrop tone={tone} frame={frame} duration={duration} />
 			<div
 				style={{
@@ -1650,11 +1789,7 @@ const SceneRenderer: React.FC<{
 			break;
 		case "audiogram":
 			body = (
-				<AudiogramScene
-					scene={scene}
-					duration={duration}
-					audioSrc={audioSrc}
-				/>
+				<AudiogramScene scene={scene} duration={duration} audioSrc={audioSrc} />
 			);
 			break;
 		case "quote":
@@ -1757,13 +1892,14 @@ const Captions: React.FC<{
 							: undefined,
 				}}
 			>
-				{splitJapaneseCaptionLines(active.text, isShorts ? 18 : 30).map(
-					(line, idx) => (
-						<div key={idx} style={{ whiteSpace: "nowrap" }}>
-							{line}
-						</div>
-					),
-				)}
+				{keyedByIdentity(
+					splitJapaneseCaptionLines(active.text, isShorts ? 18 : 30),
+					(line) => line,
+				).map(({ key, item: line }) => (
+					<div key={key} style={{ whiteSpace: "nowrap" }}>
+						{line}
+					</div>
+				))}
 			</div>
 		</div>
 	);
@@ -1905,7 +2041,9 @@ const DocumentaryCanvas: React.FC<CinematicRenderInput> = (input) => {
 		Boolean(input.chrome?.showWaveform) &&
 		activeScene?.template !== "audiogram";
 	return (
-		<AbsoluteFill style={{ background: theme.palette.canvas, overflow: "hidden" }}>
+		<AbsoluteFill
+			style={{ background: theme.palette.canvas, overflow: "hidden" }}
+		>
 			<TransitionSeries>
 				{input.scenes.map((scene, index) => {
 					const sceneDuration = Math.max(1, scene.toFrame - scene.fromFrame);
@@ -1937,9 +2075,7 @@ const DocumentaryCanvas: React.FC<CinematicRenderInput> = (input) => {
 					style={{
 						position: "absolute",
 						left: formatSpec.safeArea.left,
-						bottom: isShorts
-							? formatSpec.safeArea.bottom + 170
-							: 120,
+						bottom: isShorts ? formatSpec.safeArea.bottom + 170 : 120,
 						zIndex: 25,
 						pointerEvents: "none",
 						opacity: 0.8,
