@@ -362,9 +362,8 @@ export type ByosanFailureTrace = {
 	failure_class: ByosanFailureClass;
 	stage: ByosanFailureStage;
 	failed_gate: ByosanFailureStage;
-	command?: string;
-	symptom: string;
-	evidence: string;
+	symptom: ByosanFailureClass;
+	evidence: ByosanFailureStage;
 	fingerprint: string;
 	failed_commit: string;
 	exit_status?: number;
@@ -446,12 +445,50 @@ export function classifyByosanFailure(
 function failureFingerprint(
 	failureClass: ByosanFailureClass,
 	stage: ByosanFailureStage,
-	message: string,
 ): string {
-	const canonicalMessage = message.split("\n", 1)[0]?.trim() || message.trim();
 	return createHash("sha256")
-		.update(`${failureClass}\n${stage}\n${canonicalMessage}`)
+		.update(`${failureClass}\n${stage}`)
 		.digest("hex");
+}
+
+function safeFailureClass(value: unknown): ByosanFailureClass {
+	const allowed: readonly ByosanFailureClass[] = [
+		"INFRA_DEPENDENCY",
+		"NETWORK_AUTH",
+		"PROVIDER_RATE_LIMIT",
+		"RESEARCH_ANGLE_STOP",
+		"PUBLISH_REMOTE",
+		"UNCERTAIN_REMOTE_COMMIT",
+		"PIPELINE_FAILURE",
+	];
+	return allowed.includes(value as ByosanFailureClass)
+		? (value as ByosanFailureClass)
+		: "PIPELINE_FAILURE";
+}
+
+function safeFailureStage(value: unknown): ByosanFailureStage {
+	const allowed: readonly ByosanFailureStage[] = [
+		"RESEARCH",
+		"SPEC",
+		"MEDIA",
+		"PUBLISH",
+		"UNKNOWN",
+	];
+	return allowed.includes(value as ByosanFailureStage)
+		? (value as ByosanFailureStage)
+		: "UNKNOWN";
+}
+
+function safeFailureTimestamp(value: unknown, fallback: string): string {
+	if (typeof value !== "string") return fallback;
+	const timestamp = Date.parse(value);
+	return Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : fallback;
+}
+
+function safeFailedCommit(value: unknown): string {
+	return typeof value === "string" && /^[0-9a-f]{40}$/i.test(value)
+		? value
+		: "UNVERIFIED";
 }
 
 function readFailureTrace(runDir: string): ByosanFailureTrace | null {
@@ -492,20 +529,16 @@ export function recordByosanFailure(
 	failedCommit = currentGitHead(),
 ): ByosanFailureTrace {
 	const message = error instanceof Error ? error.message : String(error);
-	const evidence =
-		error instanceof Error ? (error.stack ?? error.message) : String(error);
 	const classification = classifyByosanFailure(message);
 	const fingerprint = failureFingerprint(
 		classification.failureClass,
 		classification.stage,
-		message,
 	);
 	const previous = fs.existsSync(failureTracePath(runDir))
 		? readFailureTrace(runDir)
 		: null;
-	const commandMatch = message.match(
-		/COMMAND_FAILED:\s+(.+?)\s+status=(\d+|signal)/,
-	);
+	const exitMatch = message.match(/COMMAND_FAILED:\s+.+?\s+status=(\d{1,3})\b/);
+	const exitStatus = exitMatch ? Number(exitMatch[1]) : undefined;
 	const now = new Date().toISOString();
 	const sameFailure = previous?.fingerprint === fingerprint;
 	const trace: ByosanFailureTrace = {
@@ -514,16 +547,17 @@ export function recordByosanFailure(
 		failure_class: classification.failureClass,
 		stage: classification.stage,
 		failed_gate: classification.stage,
-		...(commandMatch?.[1] ? { command: commandMatch[1] } : {}),
-		...(commandMatch?.[2] && commandMatch[2] !== "signal"
-			? { exit_status: Number(commandMatch[2]) }
+		...(exitStatus !== undefined && exitStatus <= 255
+			? { exit_status: exitStatus }
 			: {}),
-		symptom: message,
-		evidence,
+		symptom: classification.failureClass,
+		evidence: classification.stage,
 		fingerprint,
-		failed_commit: failedCommit,
+		failed_commit: safeFailedCommit(failedCommit),
 		failed_at: now,
-		first_failed_at: sameFailure ? previous.first_failed_at : now,
+		first_failed_at: sameFailure
+			? safeFailureTimestamp(previous.first_failed_at, now)
+			: now,
 	};
 	fs.outputJsonSync(failureTracePath(runDir), trace, { spaces: 2 });
 	return trace;
@@ -532,13 +566,30 @@ export function recordByosanFailure(
 function markFailureRecovered(runDir: string): void {
 	const trace = readFailureTrace(runDir);
 	if (!trace || trace.status === "RECOVERED") return;
+	const now = new Date().toISOString();
+	const failureClass = safeFailureClass(trace.failure_class);
+	const stage = safeFailureStage(trace.stage);
+	const exitStatus = trace.exit_status;
+	const recoveredTrace: ByosanFailureTrace = {
+		schema_version: "byosan_failure_trace_v1",
+		status: "RECOVERED",
+		failure_class: failureClass,
+		stage,
+		failed_gate: safeFailureStage(trace.failed_gate),
+		...(Number.isInteger(exitStatus) && exitStatus! >= 0 && exitStatus! <= 255
+			? { exit_status: exitStatus }
+			: {}),
+		symptom: failureClass,
+		evidence: stage,
+		fingerprint: failureFingerprint(failureClass, stage),
+		failed_commit: safeFailedCommit(trace.failed_commit),
+		failed_at: safeFailureTimestamp(trace.failed_at, now),
+		first_failed_at: safeFailureTimestamp(trace.first_failed_at, now),
+		recovered_at: now,
+	};
 	fs.outputJsonSync(
 		failureTracePath(runDir),
-		{
-			...trace,
-			status: "RECOVERED",
-			recovered_at: new Date().toISOString(),
-		},
+		recoveredTrace,
 		{ spaces: 2 },
 	);
 }
