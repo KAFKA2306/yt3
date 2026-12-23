@@ -135,8 +135,7 @@ export function splitJapaneseCaptionLines(
 
 			// Avoid very lopsided lines (e.g. 1 short word alone).
 			const rightWidth = totalWidth - accWidth;
-			const lopsidedPenalty =
-				accWidth < 6 || rightWidth < 6 ? 12 : 0;
+			const lopsidedPenalty = accWidth < 6 || rightWidth < 6 ? 12 : 0;
 
 			const score = distance + bonus + lopsidedPenalty;
 			if (score < bestScore) {

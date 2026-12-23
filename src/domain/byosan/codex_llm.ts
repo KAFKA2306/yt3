@@ -379,7 +379,7 @@ export async function invokeCodexStructured<T, U = T>(
 		attempt: number,
 		status: "PASS" | "FAIL",
 		validationErrors: string[],
-	output?: string,
+		output?: string,
 	): void =>
 		appendCodexLog(request.logPath, {
 			event: "validation",
@@ -429,7 +429,10 @@ export async function invokeCodexStructured<T, U = T>(
 				attempt,
 				status: "FAIL",
 				failureClass: "SEMANTIC_VALIDATION",
-				details: (safeParseDiagnostic ?? redactLlmEvidence(message)).slice(0, 500),
+				details: (safeParseDiagnostic ?? redactLlmEvidence(message)).slice(
+					0,
+					500,
+				),
 			});
 			persist();
 			logValidation(
