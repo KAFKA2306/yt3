@@ -1,3 +1,13 @@
+import { useAudioData, visualizeAudio } from "@remotion/media-utils";
+import { evolvePath } from "@remotion/paths";
+import {
+	linearTiming,
+	springTiming,
+	TransitionSeries,
+} from "@remotion/transitions";
+import { fade } from "@remotion/transitions/fade";
+import { slide } from "@remotion/transitions/slide";
+import { wipe } from "@remotion/transitions/wipe";
 import React from "react";
 import {
 	AbsoluteFill,
@@ -5,17 +15,28 @@ import {
 	Img,
 	interpolate,
 	registerRoot,
-	Sequence,
 	spring,
 	staticFile,
 	useCurrentFrame,
 	useVideoConfig,
 } from "remotion";
+import { recommendMotionForTemplate } from "./patterns.js";
+import { computeStatFontSize, splitJapaneseCaptionLines } from "./text.js";
+import {
+	type CinematicBrandTheme,
+	type CinematicFormatSpec,
+	resolveBrandTheme,
+	resolveFormatSpec,
+} from "./themes.js";
 import type {
 	CinematicCaption,
+	CinematicCaptionStyle,
+	CinematicChrome,
+	CinematicMotionPreset,
 	CinematicRenderInput,
 	CinematicRenderScene,
 	CinematicStat,
+	CinematicTransitionPreset,
 } from "./schema.js";
 
 const C = {
@@ -43,20 +64,20 @@ type SceneOf<T extends CinematicRenderScene["template"]> = Extract<
 	CinematicRenderScene,
 	{ template: T }
 >;
-const accentOf = (color?: string): string => {
+const accentOf = (color?: string, dark = false): string => {
 	switch (color) {
 		case "sky":
-			return C.skyDeep;
+			return dark ? "#9CC3F2" : C.skyDeep;
 		case "amber":
-			return C.amberDeep;
+			return dark ? "#FFD08A" : C.amberDeep;
 		case "danger":
-			return C.danger;
+			return dark ? "#FF8A80" : C.danger;
 		case "violet":
-			return C.violetDeep;
+			return dark ? "#CFC1FF" : C.violetDeep;
 		case "muted":
-			return C.muted;
+			return dark ? "#B7C6DE" : C.muted;
 		default:
-			return C.ink;
+			return dark ? C.white : C.ink;
 	}
 };
 const bgOf = (
@@ -281,7 +302,7 @@ const StatCard: React.FC<{
 	const local = Math.max(0, frame - delay);
 	const s = spring({ frame: local, fps, config: { damping: 18, mass: 0.8 } });
 	const opacity = interpolate(local, [0, 10], [0, 1], clamp);
-	const accent = accentOf(stat.color);
+	const accent = accentOf(stat.color, dark);
 	const numeric = stat.numeric;
 	let valueText = stat.value;
 	if (numeric) {
@@ -296,6 +317,7 @@ const StatCard: React.FC<{
 		valueText = `${sign}${numeric.prefix ?? ""}${abs}${numeric.suffix ?? ""}`;
 	}
 	const color = dark && stat.color === undefined ? C.white : accent;
+	const valueFontSize = computeStatFontSize(valueText, large);
 	return (
 		<div
 			style={{
@@ -306,7 +328,10 @@ const StatCard: React.FC<{
 				background: dark ? "rgba(255,255,255,.08)" : "rgba(255,255,255,.72)",
 				border: `1px solid ${dark ? "rgba(255,255,255,.16)" : "rgba(23,35,63,.10)"}`,
 				boxShadow: dark ? "none" : "0 18px 50px rgba(23,35,63,.08)",
-				minWidth: 300,
+				minWidth: 0,
+				maxWidth: "100%",
+				boxSizing: "border-box",
+				overflow: "hidden",
 				flex: 1,
 			}}
 		>
@@ -314,11 +339,12 @@ const StatCard: React.FC<{
 				style={{
 					fontFamily: SANS,
 					fontWeight: 900,
-					fontSize: large ? 148 : 82,
+					fontSize: valueFontSize,
 					lineHeight: 1.08,
 					letterSpacing: -2,
 					color,
 					whiteSpace: "nowrap",
+					maxWidth: "100%",
 				}}
 			>
 				{valueText}
@@ -1093,47 +1119,612 @@ const EndScene: React.FC<{
 	);
 };
 
-const SceneRenderer: React.FC<{ scene: CinematicRenderScene }> = ({
-	scene,
-}) => {
-	const duration = scene.toFrame - scene.fromFrame;
-	switch (scene.template) {
-		case "chapter":
-			return <ChapterScene scene={scene} duration={duration} />;
-		case "hero":
-			return <HeroScene scene={scene} duration={duration} />;
-		case "stat":
-			return <StatScene scene={scene} duration={duration} />;
-		case "compare":
-			return <CompareScene scene={scene} duration={duration} />;
-		case "quote":
-			return <QuoteScene scene={scene} duration={duration} />;
-		case "flow":
-			return <FlowScene scene={scene} duration={duration} />;
-		case "list":
-			return <ListScene scene={scene} duration={duration} />;
-		case "end":
-			return <EndScene scene={scene} duration={duration} />;
+const motionStyle = (
+	preset: CinematicMotionPreset,
+	progress: number,
+): React.CSSProperties => {
+	switch (preset) {
+		case "ken_burns": {
+			const scale = 1.0 + progress * 0.045;
+			const tx = interpolate(progress, [0, 1], [-0.8, 0.8]);
+			const ty = interpolate(progress, [0, 1], [-0.4, 0.4]);
+			return {
+				transform: `scale(${scale.toFixed(4)}) translate(${tx.toFixed(2)}%, ${ty.toFixed(2)}%)`,
+				transformOrigin: "center center",
+			};
+		}
+		case "slow_pan": {
+			const tx = interpolate(progress, [0, 1], [-1.0, 1.0]);
+			return {
+				transform: `scale(1.02) translateX(${tx.toFixed(2)}%)`,
+				transformOrigin: "center center",
+			};
+		}
+		case "spotlight": {
+			const scale = 1.0 + progress * 0.025;
+			return {
+				transform: `scale(${scale.toFixed(4)})`,
+				transformOrigin: "center center",
+			};
+		}
 		default:
-			return null;
+			return {};
 	}
 };
 
-const Captions: React.FC<{ captions: CinematicCaption[] }> = ({ captions }) => {
+const MotionFrame: React.FC<{
+	scene: CinematicRenderScene;
+	duration: number;
+	children: React.ReactNode;
+}> = ({ scene, duration, children }) => {
 	const frame = useCurrentFrame();
+	const progress = interpolate(frame, [0, Math.max(1, duration)], [0, 1], clamp);
+	const preset = scene.motion ?? recommendMotionForTemplate(scene.template);
+	const highlight = scene.highlight ?? "none";
+	const sweepX = interpolate(frame, [0, 22], [-30, 130], clamp);
+	const pulseOpacity =
+		highlight === "pulse"
+			? interpolate(frame, [0, 10, 26], [0, 0.22, 0], clamp)
+			: 0;
+	const sweepOpacity =
+		highlight === "sweep"
+			? interpolate(frame, [0, 8, 22], [0, 0.35, 0], clamp)
+			: 0;
+	return (
+		<AbsoluteFill style={{ overflow: "hidden" }}>
+			<AbsoluteFill
+				style={
+					scene.template === "hero" ? {} : motionStyle(preset, progress)
+				}
+			>
+				{children}
+			</AbsoluteFill>
+			{preset === "spotlight" ? (
+				<AbsoluteFill
+					style={{
+						pointerEvents: "none",
+						background:
+							"radial-gradient(ellipse at center, rgba(0,0,0,0) 56%, rgba(10,18,36,0.28) 100%)",
+					}}
+				/>
+			) : null}
+			{pulseOpacity > 0 ? (
+				<AbsoluteFill
+					style={{
+						pointerEvents: "none",
+						background: `rgba(247,183,193,${pulseOpacity.toFixed(3)})`,
+					}}
+				/>
+			) : null}
+			{sweepOpacity > 0 ? (
+				<AbsoluteFill
+					style={{
+						pointerEvents: "none",
+						opacity: sweepOpacity,
+						background: `linear-gradient(105deg, transparent ${sweepX - 18}%, rgba(255,255,255,0.65) ${sweepX}%, transparent ${sweepX + 18}%)`,
+					}}
+				/>
+			) : null}
+		</AbsoluteFill>
+	);
+};
+
+const LineChartScene: React.FC<{
+	scene: Extract<CinematicRenderScene, { template: "line_chart" }>;
+	duration: number;
+}> = ({ scene, duration }) => {
+	const frame = useCurrentFrame();
+	const { fps } = useVideoConfig();
+	const tone = scene.tone ?? "light";
+	const dark = tone === "dark";
+	const bg = bgOf(tone);
+	const accent = accentOf(scene.color ?? (dark ? "amber" : "sky"));
+	const points = scene.points;
+	const values = points.map((p) => p.value);
+	const minVal = Math.min(...values);
+	const maxVal = Math.max(...values);
+	const span = Math.max(1e-6, maxVal - minVal);
+	const pad = span * 0.14;
+	const yMin = minVal - pad;
+	const yMax = maxVal + pad;
+	const chartW = 1480;
+	const chartH = 440;
+	const xStep = points.length > 1 ? chartW / (points.length - 1) : 0;
+	const coords = points.map((p, i) => ({
+		...p,
+		x: i * xStep,
+		y: chartH - ((p.value - yMin) / Math.max(1e-6, yMax - yMin)) * chartH,
+	}));
+	const pathD = coords
+		.map((c, i) => `${i === 0 ? "M" : "L"} ${c.x.toFixed(1)} ${c.y.toFixed(1)}`)
+		.join(" ");
+	const areaD =
+		coords.length >= 2
+			? `${pathD} L ${coords[coords.length - 1]!.x.toFixed(1)} ${chartH} L ${coords[0]!.x.toFixed(1)} ${chartH} Z`
+			: "";
+	const reveal = interpolate(frame, [6, Math.max(24, Math.min(54, duration * 0.5))], [0, 1], clamp);
+	const evolved = evolvePath(reveal, pathD);
+	const unit = scene.unit ?? "";
+	const areaGradId = `area-${scene.id}`;
+	return (
+		<AbsoluteFill style={{ fontFamily: SANS, opacity: fadeEnvelope(frame, duration) }}>
+			<Backdrop tone={tone} frame={frame} duration={duration} />
+			<div style={{ position: "absolute", left: 140, right: 140, top: 120, zIndex: 10 }}>
+				{scene.kicker ? <Kicker text={scene.kicker} color={bg.soft} /> : null}
+				<Lift delay={0}>
+					<div style={{ fontSize: 64, fontWeight: 800, color: bg.ink, letterSpacing: -1, marginTop: 10 }}>
+						{scene.title}
+					</div>
+				</Lift>
+				<div style={{ marginTop: 48, position: "relative", width: chartW, height: chartH + 100 }}>
+					<svg width={chartW} height={chartH + 40} viewBox={`0 -20 ${chartW} ${chartH + 40}`} style={{ overflow: "visible" }}>
+						<defs>
+							<linearGradient id={areaGradId} x1="0" y1="0" x2="0" y2="1">
+								<stop offset="0%" stopColor={accent} stopOpacity={dark ? 0.30 : 0.22} />
+								<stop offset="100%" stopColor={accent} stopOpacity={0.02} />
+							</linearGradient>
+						</defs>
+						{[0, 0.25, 0.5, 0.75, 1].map((t) => {
+							const y = chartH * t;
+							return (
+								<line
+									key={t}
+									x1={0}
+									y1={y}
+									x2={chartW}
+									y2={y}
+									stroke={dark ? "rgba(234,242,255,0.14)" : "rgba(23,35,63,0.10)"}
+									strokeWidth={2}
+									strokeDasharray={t === 1 ? undefined : "6 8"}
+								/>
+							);
+						})}
+						{areaD ? (
+							<path d={areaD} fill={`url(#${areaGradId})`} opacity={reveal} />
+						) : null}
+						<path
+							d={pathD}
+							fill="none"
+							stroke={accent}
+							strokeWidth={7}
+							strokeLinecap="round"
+							strokeLinejoin="round"
+							strokeDasharray={evolved.strokeDasharray}
+							strokeDashoffset={evolved.strokeDashoffset}
+						/>
+						{coords.map((c, i) => {
+							const appear = spring({
+								frame: Math.max(0, frame - (10 + i * 4)),
+								fps,
+								config: { damping: 16, mass: 0.7 },
+							});
+							const isHL = Boolean(c.highlight);
+							return (
+								<g key={`${c.label}-${i}`} opacity={interpolate(appear, [0, 1], [0, 1], clamp)}>
+									{isHL ? (
+										<circle cx={c.x} cy={c.y} r={22} fill={accent} opacity={0.22} />
+									) : null}
+									<circle
+										cx={c.x}
+										cy={c.y}
+										r={isHL ? 11 : 7}
+										fill={isHL ? accent : dark ? C.white : C.paper}
+										stroke={accent}
+										strokeWidth={4}
+									/>
+									<text
+										x={c.x}
+										y={c.y - 24}
+										textAnchor="middle"
+										fill={isHL ? accent : bg.ink}
+										fontSize={isHL ? 30 : 24}
+										fontWeight={800}
+									>
+										{`${c.value.toLocaleString("ja-JP")}${unit}`}
+									</text>
+									<text
+										x={c.x}
+										y={chartH + 46}
+										textAnchor="middle"
+										fill={bg.soft}
+										fontSize={24}
+										fontWeight={600}
+									>
+										{c.label}
+									</text>
+								</g>
+							);
+						})}
+					</svg>
+				</div>
+				{scene.footnote ? (
+					<div style={{ marginTop: 18, fontSize: 24, color: bg.soft, fontWeight: 500 }}>
+						{scene.footnote}
+					</div>
+				) : null}
+			</div>
+		</AbsoluteFill>
+	);
+};
+
+const TimelineScene: React.FC<{
+	scene: Extract<CinematicRenderScene, { template: "timeline" }>;
+	duration: number;
+}> = ({ scene, duration }) => {
+	const frame = useCurrentFrame();
+	const { fps } = useVideoConfig();
+	const tone = scene.tone ?? "warm";
+	const dark = tone === "dark";
+	const bg = bgOf(tone);
+	const events = scene.events;
+	const lineProgress = interpolate(frame, [4, 28], [0, 1], clamp);
+	return (
+		<AbsoluteFill style={{ fontFamily: SANS, opacity: fadeEnvelope(frame, duration) }}>
+			<Backdrop tone={tone} frame={frame} duration={duration} />
+			<div style={{ position: "absolute", left: 120, right: 120, top: 120, zIndex: 10 }}>
+				{scene.kicker ? <Kicker text={scene.kicker} color={bg.soft} /> : null}
+				<Lift delay={0}>
+					<div style={{ fontSize: 64, fontWeight: 800, color: bg.ink, letterSpacing: -1, marginTop: 10 }}>
+						{scene.title}
+					</div>
+				</Lift>
+				<div style={{ position: "relative", marginTop: 110, height: 420 }}>
+					<div
+						style={{
+							position: "absolute",
+							left: 0,
+							top: 90,
+							height: 6,
+							borderRadius: 4,
+							width: `${lineProgress * 100}%`,
+							background: dark
+								? "linear-gradient(90deg,#7BA7E1,#B8A7E6,#F7B7C1)"
+								: "linear-gradient(90deg,#17233F,#7BA7E1,#E8A23D)",
+						}}
+					/>
+					<div style={{ display: "flex", justifyContent: "space-between", gap: 28 }}>
+						{events.map((ev, i) => {
+							const s = spring({
+								frame: Math.max(0, frame - (8 + i * 7)),
+								fps,
+								config: { damping: 16, mass: 0.8 },
+							});
+							const opacity = interpolate(s, [0, 1], [0, 1], clamp);
+							const y = interpolate(s, [0, 1], [28, 0]);
+							const isHL = Boolean(ev.highlight);
+							return (
+								<div
+									key={`${ev.date}-${i}`}
+									style={{
+										flex: 1,
+										opacity,
+										transform: `translateY(${y}px)`,
+										display: "flex",
+										flexDirection: "column",
+										alignItems: "flex-start",
+									}}
+								>
+									<div
+										style={{
+											fontSize: 28,
+											fontWeight: 800,
+											color: isHL ? accentOf("danger") : bg.soft,
+											marginBottom: 42,
+											height: 36,
+										}}
+									>
+										{ev.date}
+									</div>
+									<div
+										style={{
+											width: isHL ? 28 : 20,
+											height: isHL ? 28 : 20,
+											borderRadius: 999,
+											background: isHL ? accentOf("danger") : dark ? C.white : C.ink,
+											boxShadow: isHL ? "0 0 0 10px rgba(247,183,193,0.35)" : "none",
+											marginTop: isHL ? -4 : 0,
+											marginBottom: 28,
+										}}
+									/>
+									<div
+										style={{
+											padding: "20px 22px",
+											borderRadius: 18,
+											width: "100%",
+											background: isHL
+												? dark
+													? "rgba(247,183,193,0.16)"
+													: "rgba(247,183,193,0.22)"
+												: dark
+													? "rgba(255,255,255,0.08)"
+													: "rgba(255,255,255,0.78)",
+											border: `2px solid ${isHL ? accentOf("danger") : dark ? "rgba(255,255,255,0.14)" : "rgba(23,35,63,0.08)"}`,
+										}}
+									>
+										<div style={{ fontSize: 30, fontWeight: 800, color: bg.ink, lineHeight: 1.3 }}>
+											{ev.label}
+										</div>
+										{ev.detail ? (
+											<div style={{ fontSize: 22, color: bg.soft, marginTop: 10, lineHeight: 1.45 }}>
+												{ev.detail}
+											</div>
+										) : null}
+									</div>
+								</div>
+							);
+						})}
+					</div>
+				</div>
+				{scene.footnote ? (
+					<div style={{ marginTop: 16, fontSize: 24, color: bg.soft, fontWeight: 500 }}>
+						{scene.footnote}
+					</div>
+				) : null}
+			</div>
+		</AbsoluteFill>
+	);
+};
+
+const AudioWaveformBarsLive: React.FC<{
+	audioSrc: string;
+	barCount: number;
+	color: string;
+	height: number;
+}> = ({ audioSrc, barCount, color, height }) => {
+	const frame = useCurrentFrame();
+	const { fps } = useVideoConfig();
+	const resolved = audioSrc.startsWith("http")
+		? audioSrc
+		: staticFile(audioSrc);
+	const audioData = useAudioData(resolved);
+	const values = audioData
+		? visualizeAudio({
+				fps,
+				frame,
+				audioData,
+				numberOfSamples: Math.max(16, 2 ** Math.ceil(Math.log2(barCount))),
+			}).slice(0, barCount)
+		: Array.from(
+				{ length: barCount },
+				(_, i) => 0.16 + 0.28 * Math.abs(Math.sin(frame * 0.14 + i * 0.45)),
+			);
+	return (
+		<div
+			style={{
+				display: "flex",
+				alignItems: "center",
+				justifyContent: "center",
+				gap: 8,
+				height,
+			}}
+		>
+			{values.map((v, i) => {
+				const h = Math.max(8, Math.min(height, v * height * 2.2));
+				return (
+					<div
+						key={i}
+						style={{
+							width: 10,
+							height: h,
+							borderRadius: 999,
+							background: color,
+							opacity: 0.35 + Math.min(0.65, v * 1.8),
+						}}
+					/>
+				);
+			})}
+		</div>
+	);
+};
+
+const AudioWaveformBars: React.FC<{
+	audioSrc?: string;
+	barCount: number;
+	color: string;
+	height: number;
+}> = ({ audioSrc, barCount, color, height }) => {
+	const frame = useCurrentFrame();
+	if (audioSrc) {
+		return (
+			<AudioWaveformBarsLive
+				audioSrc={audioSrc}
+				barCount={barCount}
+				color={color}
+				height={height}
+			/>
+		);
+	}
+	return (
+		<div
+			style={{
+				display: "flex",
+				alignItems: "center",
+				justifyContent: "center",
+				gap: 8,
+				height,
+			}}
+		>
+			{Array.from({ length: barCount }, (_, i) => {
+				const v = 0.18 + 0.32 * Math.abs(Math.sin(frame * 0.14 + i * 0.42));
+				return (
+					<div
+						key={i}
+						style={{
+							width: 10,
+							height: Math.max(8, v * height),
+							borderRadius: 999,
+							background: color,
+							opacity: 0.35 + v * 0.9,
+						}}
+					/>
+				);
+			})}
+		</div>
+	);
+};
+
+const AudiogramScene: React.FC<{
+	scene: Extract<CinematicRenderScene, { template: "audiogram" }>;
+	duration: number;
+	audioSrc?: string;
+}> = ({ scene, duration, audioSrc }) => {
+	const frame = useCurrentFrame();
+	const tone = scene.tone ?? "dark";
+	const bg = bgOf(tone);
+	return (
+		<AbsoluteFill style={{ fontFamily: SANS, opacity: fadeEnvelope(frame, duration) }}>
+			<Backdrop tone={tone} frame={frame} duration={duration} />
+			<div
+				style={{
+					position: "absolute",
+					left: 140,
+					right: 140,
+					top: 0,
+					bottom: 110,
+					display: "flex",
+					flexDirection: "column",
+					justifyContent: "center",
+					alignItems: "center",
+					textAlign: "center",
+					zIndex: 10,
+				}}
+			>
+				{scene.kicker ? <Kicker text={scene.kicker} color={bg.soft} /> : null}
+				<Lift delay={0}>
+					<div
+						style={{
+							fontSize: 72,
+							fontWeight: 800,
+							color: bg.ink,
+							letterSpacing: -1,
+							marginTop: 14,
+						}}
+					>
+						{scene.title}
+					</div>
+				</Lift>
+				{scene.subtitle ? (
+					<Lift delay={10}>
+						<div style={{ fontSize: 32, color: bg.soft, marginTop: 18 }}>
+							{scene.subtitle}
+						</div>
+					</Lift>
+				) : null}
+				<div style={{ marginTop: 56 }}>
+					<AudioWaveformBars
+						audioSrc={audioSrc}
+						barCount={scene.bars ?? 32}
+						color={tone === "dark" ? "#7BA7E1" : C.ink}
+						height={180}
+					/>
+				</div>
+			</div>
+		</AbsoluteFill>
+	);
+};
+
+const SceneRenderer: React.FC<{
+	scene: CinematicRenderScene;
+	audioSrc?: string;
+}> = ({ scene, audioSrc }) => {
+	const duration = scene.toFrame - scene.fromFrame;
+	let body: React.ReactNode = null;
+	switch (scene.template) {
+		case "chapter":
+			body = <ChapterScene scene={scene} duration={duration} />;
+			break;
+		case "hero":
+			body = <HeroScene scene={scene} duration={duration} />;
+			break;
+		case "stat":
+			body = <StatScene scene={scene} duration={duration} />;
+			break;
+		case "compare":
+			body = <CompareScene scene={scene} duration={duration} />;
+			break;
+		case "line_chart":
+			body = <LineChartScene scene={scene} duration={duration} />;
+			break;
+		case "timeline":
+			body = <TimelineScene scene={scene} duration={duration} />;
+			break;
+		case "audiogram":
+			body = (
+				<AudiogramScene
+					scene={scene}
+					duration={duration}
+					audioSrc={audioSrc}
+				/>
+			);
+			break;
+		case "quote":
+			body = <QuoteScene scene={scene} duration={duration} />;
+			break;
+		case "flow":
+			body = <FlowScene scene={scene} duration={duration} />;
+			break;
+		case "list":
+			body = <ListScene scene={scene} duration={duration} />;
+			break;
+		case "end":
+			body = <EndScene scene={scene} duration={duration} />;
+			break;
+		default:
+			return null;
+	}
+	return (
+		<MotionFrame scene={scene} duration={duration}>
+			{body}
+		</MotionFrame>
+	);
+};
+
+const Captions: React.FC<{
+	captions: CinematicCaption[];
+	style?: CinematicCaptionStyle;
+	theme: CinematicBrandTheme;
+	formatSpec: CinematicFormatSpec;
+}> = ({ captions, style = "classic", theme, formatSpec }) => {
+	const frame = useCurrentFrame();
+	const { fps } = useVideoConfig();
 	const active = captions.find(
 		(caption) => frame >= caption.fromFrame && frame < caption.toFrame,
 	);
 	if (!active) return null;
+	const isShorts = formatSpec.id === "shorts";
 	const length = Array.from(active.text).length;
-	const fontSize = length <= 36 ? 42 : length <= 52 ? 38 : 33;
+	const fontSize =
+		style === "tiktok"
+			? isShorts
+				? length <= 18
+					? 56
+					: length <= 32
+						? 46
+						: 38
+				: length <= 24
+					? 52
+					: length <= 40
+						? 44
+						: 36
+			: isShorts
+				? 42
+				: length <= 36
+					? 42
+					: length <= 52
+						? 38
+						: 33;
+	const local = Math.max(0, frame - active.fromFrame);
+	const pop =
+		style === "tiktok"
+			? spring({ frame: local, fps, config: { damping: 14, mass: 0.55 } })
+			: 1;
 	return (
 		<div
 			style={{
 				position: "absolute",
-				left: 0,
-				right: 0,
-				bottom: 34,
+				left: isShorts ? formatSpec.safeArea.left : 0,
+				right: isShorts ? formatSpec.safeArea.right : 0,
+				bottom: formatSpec.safeArea.bottom,
 				display: "flex",
 				justifyContent: "center",
 				zIndex: 30,
@@ -1142,68 +1733,240 @@ const Captions: React.FC<{ captions: CinematicCaption[] }> = ({ captions }) => {
 		>
 			<div
 				style={{
-					maxWidth: 1600,
-					padding: "13px 34px 15px",
+					maxWidth: isShorts
+						? formatSpec.width -
+							formatSpec.safeArea.left -
+							formatSpec.safeArea.right
+						: 1600,
+					padding: style === "tiktok" ? "14px 34px 16px" : "13px 34px 15px",
 					borderRadius: 20,
-					background: "rgba(10,18,36,.80)",
-					color: "#F8FBFF",
+					background: theme.palette.captionBg,
+					border: theme.palette.captionBorder,
+					color: theme.palette.captionText,
 					fontFamily: SANS,
-					fontWeight: 600,
+					fontWeight: style === "tiktok" ? 800 : 600,
 					fontSize,
 					lineHeight: 1.36,
 					letterSpacing: 0.4,
 					textAlign: "center",
 					textShadow: "0 2px 6px rgba(0,0,0,.45)",
 					boxShadow: "0 10px 28px rgba(0,0,0,.22)",
+					transform:
+						style === "tiktok"
+							? `scale(${(0.92 + pop * 0.08).toFixed(4)})`
+							: undefined,
 				}}
 			>
-				{active.text}
+				{splitJapaneseCaptionLines(active.text, isShorts ? 18 : 30).map(
+					(line, idx) => (
+						<div key={idx} style={{ whiteSpace: "nowrap" }}>
+							{line}
+						</div>
+					),
+				)}
 			</div>
 		</div>
 	);
 };
 
+const ChapterProgressBar: React.FC<{
+	scenes: CinematicRenderScene[];
+	frame: number;
+	duration: number;
+	chrome?: CinematicChrome;
+	darkActive: boolean;
+	theme: CinematicBrandTheme;
+	formatSpec: CinematicFormatSpec;
+}> = ({ scenes, frame, duration, chrome, darkActive, theme, formatSpec }) => {
+	const style = chrome?.progressBar ?? "chapters";
+	if (style === "none") return null;
+	const progress = Math.min(1, Math.max(0, frame / Math.max(1, duration)));
+	const chapters = scenes.filter((s) => s.template === "chapter");
+	const activeChapter = [...chapters]
+		.reverse()
+		.find((ch) => frame >= ch.fromFrame);
+	return (
+		<>
+			<div
+				style={{
+					position: "absolute",
+					left: 0,
+					top: 0,
+					right: 0,
+					height: formatSpec.id === "shorts" ? 8 : 6,
+					background: darkActive
+						? "rgba(255,255,255,0.12)"
+						: "rgba(23,35,63,0.10)",
+					zIndex: 40,
+				}}
+			>
+				<div
+					style={{
+						height: "100%",
+						width: `${progress * 100}%`,
+						background: theme.palette.progressGradient,
+					}}
+				/>
+				{style === "chapters"
+					? chapters.map((ch) => {
+							const left = (ch.fromFrame / Math.max(1, duration)) * 100;
+							return (
+								<div
+									key={ch.id}
+									style={{
+										position: "absolute",
+										left: `${left}%`,
+										top: -2,
+										width: 3,
+										height: 10,
+										borderRadius: 2,
+										background: darkActive
+											? "rgba(255,255,255,0.75)"
+											: "rgba(23,35,63,0.45)",
+									}}
+								/>
+							);
+						})
+					: null}
+			</div>
+			{chrome?.showChapterLabel !== false && activeChapter ? (
+				<div
+					style={{
+						position: "absolute",
+						left: formatSpec.safeArea.left,
+						top: formatSpec.id === "shorts" ? formatSpec.safeArea.top - 72 : 46,
+						padding: "8px 18px",
+						borderRadius: 999,
+						fontFamily: SANS,
+						fontWeight: 700,
+						fontSize: 20,
+						letterSpacing: 1,
+						color: darkActive ? "rgba(234,242,255,0.92)" : "rgba(23,35,63,0.8)",
+						background: darkActive
+							? "rgba(10,18,36,0.48)"
+							: "rgba(255,253,248,0.78)",
+						border: `1px solid ${darkActive ? "rgba(255,255,255,0.18)" : "rgba(23,35,63,0.12)"}`,
+						zIndex: 25,
+					}}
+				>
+					{`${activeChapter.kicker}｜${activeChapter.title}`}
+				</div>
+			) : null}
+		</>
+	);
+};
+
+const TRANSITION_FRAMES = 12;
+
+const renderTransition = (preset: CinematicTransitionPreset) => {
+	switch (preset) {
+		case "slide":
+			return (
+				<TransitionSeries.Transition
+					presentation={slide({ direction: "from-right" })}
+					timing={springTiming({
+						config: { damping: 200 },
+						durationInFrames: TRANSITION_FRAMES,
+					})}
+				/>
+			);
+		case "wipe":
+			return (
+				<TransitionSeries.Transition
+					presentation={wipe({ direction: "from-left" })}
+					timing={linearTiming({ durationInFrames: TRANSITION_FRAMES })}
+				/>
+			);
+		case "fade":
+			return (
+				<TransitionSeries.Transition
+					presentation={fade()}
+					timing={linearTiming({ durationInFrames: TRANSITION_FRAMES })}
+				/>
+			);
+		default:
+			return null;
+	}
+};
+
 const DocumentaryCanvas: React.FC<CinematicRenderInput> = (input) => {
 	const frame = useCurrentFrame();
 	const duration = Math.max(1, input.durationInFrames);
-	const progress = Math.min(1, frame / duration);
+	const theme = resolveBrandTheme(input.themeId);
+	const formatSpec = resolveFormatSpec(input.format);
+	const isShorts = formatSpec.id === "shorts";
 	const activeScene =
 		input.scenes.find(
 			(scene) => frame >= scene.fromFrame && frame < scene.toFrame,
 		) ?? input.scenes[input.scenes.length - 1];
 	const darkActive =
 		activeScene?.template === "hero" || activeScene?.tone === "dark";
+	const showOverlayWaveform =
+		Boolean(input.chrome?.showWaveform) &&
+		activeScene?.template !== "audiogram";
 	return (
-		<AbsoluteFill style={{ background: C.ivory, overflow: "hidden" }}>
-			{input.scenes.map((scene) => (
-				<Sequence
-					key={scene.id}
-					from={scene.fromFrame}
-					durationInFrames={Math.max(1, scene.toFrame - scene.fromFrame)}
-				>
-					<SceneRenderer scene={scene} />
-				</Sequence>
-			))}
-			<div
-				style={{
-					position: "absolute",
-					left: 0,
-					top: 0,
-					height: 6,
-					width: `${progress * 100}%`,
-					background: "linear-gradient(90deg,#7BA7E1,#B8A7E6,#E8A23D)",
-					zIndex: 40,
-				}}
+		<AbsoluteFill style={{ background: theme.palette.canvas, overflow: "hidden" }}>
+			<TransitionSeries>
+				{input.scenes.map((scene, index) => {
+					const sceneDuration = Math.max(1, scene.toFrame - scene.fromFrame);
+					const nextScene = input.scenes[index + 1];
+					const transitionPreset = nextScene?.transition ?? "none";
+					return (
+						<React.Fragment key={scene.id}>
+							<TransitionSeries.Sequence durationInFrames={sceneDuration}>
+								<SceneRenderer scene={scene} audioSrc={input.audioSrc} />
+							</TransitionSeries.Sequence>
+							{nextScene && transitionPreset !== "none"
+								? renderTransition(transitionPreset)
+								: null}
+						</React.Fragment>
+					);
+				})}
+			</TransitionSeries>
+			<ChapterProgressBar
+				scenes={input.scenes}
+				frame={frame}
+				duration={duration}
+				chrome={input.chrome}
+				darkActive={darkActive}
+				theme={theme}
+				formatSpec={formatSpec}
 			/>
-			<Captions captions={input.captions} />
+			{showOverlayWaveform ? (
+				<div
+					style={{
+						position: "absolute",
+						left: formatSpec.safeArea.left,
+						bottom: isShorts
+							? formatSpec.safeArea.bottom + 170
+							: 120,
+						zIndex: 25,
+						pointerEvents: "none",
+						opacity: 0.8,
+					}}
+				>
+					<AudioWaveformBars
+						audioSrc={input.audioSrc}
+						barCount={isShorts ? 20 : 16}
+						color={theme.palette.waveform}
+						height={isShorts ? 56 : 44}
+					/>
+				</div>
+			) : null}
+			<Captions
+				captions={input.captions}
+				style={input.chrome?.captionStyle}
+				theme={theme}
+				formatSpec={formatSpec}
+			/>
 			<div
 				style={{
 					position: "absolute",
-					right: 76,
-					top: 58,
+					right: formatSpec.safeArea.right,
+					top: formatSpec.safeArea.top,
 					fontFamily: SANS,
 					fontWeight: 800,
-					fontSize: 24,
+					fontSize: isShorts ? 22 : 24,
 					letterSpacing: 4,
 					color: darkActive ? "rgba(234,242,255,.9)" : "rgba(23,35,63,.72)",
 					zIndex: 20,

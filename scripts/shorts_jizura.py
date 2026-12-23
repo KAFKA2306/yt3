@@ -30,6 +30,18 @@ THEMES = {
                "density": 0.34, "texture": 0.12, "flash": False, "onTwos": False,
                "koma": 0, "hud": "on", "bgSwitch": 0.08, "hideNo": True, "hideTime": True},
     },
+    "byosan_money_light": {
+        "style": "paper",
+        "title": "秒算マネー",
+        "scheme": {
+            "bg": "#F7F5EF", "fg": "#17233F", "sub": "#3E4A66",
+            "accent": "#2F6DB5", "accent2": "#7BA7E1", "ink": "#17233F",
+            "dim": "#E8E4DA", "ghostA": "#7BA7E1", "ghostB": "#B8A7E6",
+        },
+        "fx": {"motion": 0.30, "glitch": 0, "chroma": 0, "decor": 0.24,
+               "density": 0.28, "texture": 0.12, "flash": False, "onTwos": False,
+               "koma": 0, "hud": "off", "bgSwitch": 0.08, "hideNo": True, "hideTime": True},
+    },
     "humanity_observatory": {
         "style": "paper",
         "title": "雨晴はうの人類観測所",

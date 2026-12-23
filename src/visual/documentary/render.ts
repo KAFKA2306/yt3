@@ -103,7 +103,16 @@ export async function renderCinematicCanvas(input: {
 	const serveUrl = await bundle({
 		entryPoint: input.entryPoint,
 		publicDir: input.publicDir,
-		webpackOverride: (config) => config,
+		webpackOverride: (config) => ({
+			...config,
+			resolve: {
+				...config.resolve,
+				extensionAlias: {
+					...config.resolve?.extensionAlias,
+					".js": [".ts", ".tsx", ".js"],
+				},
+			},
+		}),
 	});
 	input.log?.(
 		`[cinematic] bundle ready ${((Date.now() - started) / 1000).toFixed(1)}s`,

@@ -9,6 +9,38 @@ import {
 } from "./render.js";
 import type { CinematicTimedPart } from "./schema.js";
 
+export type CinematicCliOptions = {
+	brand: "byosan" | "yawa" | "humanity";
+	format: "landscape" | "shorts";
+};
+
+export function parseCinematicCliArgs(
+	argv: readonly string[],
+): CinematicCliOptions {
+	let brand: CinematicCliOptions["brand"] = "byosan";
+	let format: CinematicCliOptions["format"] = "landscape";
+	for (let i = 0; i < argv.length; i += 1) {
+		const arg = argv[i];
+		const next = argv[i + 1];
+		if (arg === "--brand" && next) {
+			if (next === "byosan" || next === "yawa" || next === "humanity") {
+				brand = next;
+			} else {
+				throw new Error(`UNKNOWN_CINEMATIC_BRAND: ${next}`);
+			}
+			i += 1;
+		} else if (arg === "--format" && next) {
+			if (next === "landscape" || next === "shorts") {
+				format = next;
+			} else {
+				throw new Error(`UNKNOWN_CINEMATIC_FORMAT: ${next}`);
+			}
+			i += 1;
+		}
+	}
+	return { brand, format };
+}
+
 export async function renderCinematicByosanMaster(input: {
 	spec: ByosanFeatureSpec;
 	timed: readonly CinematicTimedPart[];

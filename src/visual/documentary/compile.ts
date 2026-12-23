@@ -1,5 +1,11 @@
 import { z } from "zod";
 import {
+	type CinematicBrandId,
+	type CinematicFormatId,
+	resolveBrandTheme,
+	resolveFormatSpec,
+} from "./themes.js";
+import {
 	type CinematicCaption,
 	type CinematicPlan,
 	CinematicPlanSchema,
@@ -132,8 +138,15 @@ export function buildCinematicRenderInput(input: {
 	totalSeconds: number;
 	fps?: number;
 	imageBasePath?: string;
+	audioSrc?: string;
+	themeId?: CinematicBrandId;
+	format?: CinematicFormatId;
 }): CinematicRenderInput {
 	const fps = input.fps ?? CINEMATIC_FPS;
+	const themeId = input.themeId ?? input.plan.themeId ?? "byosan";
+	const theme = resolveBrandTheme(themeId);
+	const formatId = input.format ?? input.plan.format ?? "landscape";
+	const formatSpec = resolveFormatSpec(formatId);
 	const spans = segmentSpans(input.timed);
 	const windows = planSceneWindows(input.plan, input.totalSeconds, spans);
 	const scenes: CinematicRenderScene[] = [];
@@ -159,10 +172,21 @@ export function buildCinematicRenderInput(input: {
 	}));
 	return {
 		fps,
-		width: CINEMATIC_WIDTH,
-		height: CINEMATIC_HEIGHT,
+		width: formatSpec.width,
+		height: formatSpec.height,
 		durationInFrames,
-		brand: input.plan.brand,
+		brand: input.plan.brand || theme.displayName,
+		themeId,
+		format: formatId,
+		audioSrc: input.audioSrc,
+		chrome: input.plan.chrome ?? {
+			progressBar: theme.defaults.progressBar,
+			showChapterLabel: theme.defaults.showChapterLabel,
+			captionStyle:
+				formatId === "shorts" ? "tiktok" : theme.defaults.captionStyle,
+			showWaveform:
+				formatId === "shorts" ? true : theme.defaults.showWaveform,
+		},
 		scenes,
 		captions,
 	};
@@ -174,6 +198,17 @@ export const CinematicRenderInputSchema = z.object({
 	height: z.number().int().positive(),
 	durationInFrames: z.number().int().positive(),
 	brand: z.string().min(1),
+	themeId: z.enum(["byosan", "yawa", "humanity"]).optional(),
+	format: z.enum(["landscape", "shorts"]).optional(),
+	audioSrc: z.string().optional(),
+	chrome: z
+		.object({
+			progressBar: z.enum(["bar", "chapters", "none"]),
+			showChapterLabel: z.boolean(),
+			captionStyle: z.enum(["classic", "tiktok"]),
+			showWaveform: z.boolean(),
+		})
+		.optional(),
 	scenes: z.array(z.object({}).passthrough()).min(1),
 	captions: z.array(z.object({}).passthrough()),
 });
