@@ -445,9 +445,7 @@ function failureFingerprint(
 	failureClass: ByosanFailureClass,
 	stage: ByosanFailureStage,
 ): string {
-	return createHash("sha256")
-		.update(`${failureClass}\n${stage}`)
-		.digest("hex");
+	return createHash("sha256").update(`${failureClass}\n${stage}`).digest("hex");
 }
 
 function safeFailureClass(value: unknown): ByosanFailureClass {
@@ -481,7 +479,9 @@ function safeFailureStage(value: unknown): ByosanFailureStage {
 function safeFailureTimestamp(value: unknown, fallback: string): string {
 	if (typeof value !== "string") return fallback;
 	const timestamp = Date.parse(value);
-	return Number.isFinite(timestamp) ? new Date(timestamp).toISOString() : fallback;
+	return Number.isFinite(timestamp)
+		? new Date(timestamp).toISOString()
+		: fallback;
 }
 
 function safeFailedCommit(value: unknown): string {
@@ -586,11 +586,7 @@ function markFailureRecovered(runDir: string): void {
 		first_failed_at: safeFailureTimestamp(trace.first_failed_at, now),
 		recovered_at: now,
 	};
-	fs.outputJsonSync(
-		failureTracePath(runDir),
-		recoveredTrace,
-		{ spaces: 2 },
-	);
+	fs.outputJsonSync(failureTracePath(runDir), recoveredTrace, { spaces: 2 });
 }
 
 export function findPublishedByosanRunForDate(
