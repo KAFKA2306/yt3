@@ -173,10 +173,14 @@ export const CINEMATIC_BRAND_THEMES: Record<
 	},
 };
 
-export function resolveBrandTheme(brandId?: CinematicBrandId): CinematicBrandTheme {
+export function resolveBrandTheme(
+	brandId?: CinematicBrandId,
+): CinematicBrandTheme {
 	return CINEMATIC_BRAND_THEMES[brandId ?? "byosan"];
 }
 
-export function resolveFormatSpec(format?: CinematicFormatId): CinematicFormatSpec {
+export function resolveFormatSpec(
+	format?: CinematicFormatId,
+): CinematicFormatSpec {
 	return CINEMATIC_FORMATS[format ?? "landscape"];
 }
