@@ -94,6 +94,10 @@ export function buildByosanThumbnailVariantPrompts(input: {
 						"現行の文字なし全面1枚絵（対照群）。動画タイトルで事実を伝え、絵の緊張感のみでクリックを誘う。",
 					prompt: basePrompt,
 				};
+			default:
+				throw new Error(
+					`unknown byosan thumbnail variant: ${String(variantId)}`,
+				);
 		}
 	});
 }
