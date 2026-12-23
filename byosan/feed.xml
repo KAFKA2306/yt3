@@ -10,6 +10,43 @@
   <itunes:image href="https://kafka2306.github.io/yt3/byosan/cover.jpg" />
   <image><url>https://kafka2306.github.io/yt3/byosan/cover.jpg</url><title>秒算マネー</title><link>https://kafka2306.github.io/yt3/byosan/</link></image>
   <item>
+    <title>営業利益83兆ウォンのメモリ企業が、2027〜28年の生産能力の過半を長期契約で押さえている理由</title>
+    <guid isPermaLink="false">yt3:byosan:2026-12-23-daily-interactive-ep1long</guid>
+    <enclosure url="https://github.com/KAFKA2306/yt3/releases/download/audio-byosan/byosan-2026-12-23-daily-interactive-ep1long.m4a" length="11950165" type="audio/mp4" />
+    <itunes:duration>0:12:02</itunes:duration>
+    <description>SK hynixの2026年第3四半期は、売上104兆6,155億ウォン、営業利益83兆3,338億ウォンで、四半期として過去最高でした。2027年と2028年の生産能力の50％超は、14の主要顧客との長期契約で確保されています。
+
+この動画の要点
+・価格は顧客と合意した価格範囲の中で市況を反映します。範囲の幅と、上振れの割合は開示されていません。
+・推定モデルの図（SemiAnalysis）は、会社の開示ではありません。
+・教育用です。銘柄の売買や保有を勧めるものではありません。
+
+チャプター
+0:00 四半期の営業利益、83兆ウォン
+0:41 事実・主張・推論を分けて読む
+1:03 計算の重心は推論と強化学習へ
+2:19 メモリが詰まり、工場は数年かかる
+3:47 売上104兆、営業利益率80％
+5:13 価格は合意した範囲の中で動く
+6:33 代替は原典の主張、採用は未確認
+7:41 読みが外れる三つの条件
+8:53 開示で確かめる三つの数字
+10:31 利益と取り分は別の問題
+11:25 次回はロボットの回
+11:37 教育用。売買の判断は扱わない
+
+参照資料
+SK hynix Announces 3Q26 Financial Results（2026-10-28）
+https://news.skhynix.com/en/q3-2026-business-results/
+
+NVIDIA Announces Financial Results for Third Quarter Fiscal 2027（2026-11-17）
+https://nvidianews.nvidia.com/news/nvidia-announces-financial-results-for-third-quarter-fiscal-2027
+
+Situational Awareness LP Letter 5（Q3 2026）
+https://gwern.net/doc/ai/scaling/economics/2026-11-24-leopoldaschenbrenner-situationalawareness-lpletter-5-q32026.pdf</description>
+    <pubDate>Wed, 23 Dec 2026 12:00:00 GMT</pubDate>
+  </item>
+<item>
     <title>メモリが足りなくなると、NANDが代わりに</title>
     <guid isPermaLink="false">yt3:byosan:2026-12-23-daily-interactive-ep1short3</guid>
     <enclosure url="https://github.com/KAFKA2306/yt3/releases/download/audio-byosan/byosan-2026-12-23-daily-interactive-ep1short3.m4a" length="745560" type="audio/mp4" />
@@ -64,43 +101,6 @@ https://news.skhynix.com/en/q3-2026-business-results/</description>
 参照資料
 SK hynix Announces 3Q26 Financial Results（2026-10-28）
 https://news.skhynix.com/en/q3-2026-business-results/</description>
-    <pubDate>Wed, 23 Dec 2026 12:00:00 GMT</pubDate>
-  </item>
-<item>
-    <title>営業利益83兆ウォンのメモリ企業が、2027〜28年の生産能力の過半を長期契約で押さえている理由</title>
-    <guid isPermaLink="false">yt3:byosan:2026-12-23-daily-interactive-ep1long</guid>
-    <enclosure url="https://github.com/KAFKA2306/yt3/releases/download/audio-byosan/byosan-2026-12-23-daily-interactive-ep1long.m4a" length="11950165" type="audio/mp4" />
-    <itunes:duration>0:12:02</itunes:duration>
-    <description>SK hynixの2026年第3四半期は、売上104兆6,155億ウォン、営業利益83兆3,338億ウォンで、四半期として過去最高でした。2027年と2028年の生産能力の50％超は、14の主要顧客との長期契約で確保されています。
-
-この動画の要点
-・価格は顧客と合意した価格範囲の中で市況を反映します。範囲の幅と、上振れの割合は開示されていません。
-・推定モデルの図（SemiAnalysis）は、会社の開示ではありません。
-・教育用です。銘柄の売買や保有を勧めるものではありません。
-
-チャプター
-0:00 四半期の営業利益、83兆ウォン
-0:41 事実・主張・推論を分けて読む
-1:03 計算の重心は推論と強化学習へ
-2:19 メモリが詰まり、工場は数年かかる
-3:47 売上104兆、営業利益率80％
-5:13 価格は合意した範囲の中で動く
-6:33 代替は原典の主張、採用は未確認
-7:41 読みが外れる三つの条件
-8:53 開示で確かめる三つの数字
-10:31 利益と取り分は別の問題
-11:25 次回はロボットの回
-11:37 教育用。売買の判断は扱わない
-
-参照資料
-SK hynix Announces 3Q26 Financial Results（2026-10-28）
-https://news.skhynix.com/en/q3-2026-business-results/
-
-NVIDIA Announces Financial Results for Third Quarter Fiscal 2027（2026-11-17）
-https://nvidianews.nvidia.com/news/nvidia-announces-financial-results-for-third-quarter-fiscal-2027
-
-Situational Awareness LP Letter 5（Q3 2026）
-https://gwern.net/doc/ai/scaling/economics/2026-11-24-leopoldaschenbrenner-situationalawareness-lpletter-5-q32026.pdf</description>
     <pubDate>Wed, 23 Dec 2026 12:00:00 GMT</pubDate>
   </item>
 <item>
