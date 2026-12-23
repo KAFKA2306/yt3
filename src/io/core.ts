@@ -853,7 +853,10 @@ function repairJson(text: string): string {
 	return cleaned;
 }
 
-export function jsonParseFailureDiagnostic(text: string, error: unknown): string {
+export function jsonParseFailureDiagnostic(
+	text: string,
+	error: unknown,
+): string {
 	const parserErrorClass =
 		error instanceof Error ? error.constructor.name : "UnknownError";
 	const message = error instanceof Error ? error.message : "";

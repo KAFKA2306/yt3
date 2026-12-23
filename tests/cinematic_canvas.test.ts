@@ -4,7 +4,6 @@ import {
 	buildShortsCinematicPlan,
 	buildYawaCinematicPlan,
 } from "../src/visual/documentary/adapters.js";
-import { parseCinematicCliArgs } from "../src/visual/documentary/run.js";
 import {
 	buildCinematicRenderInput,
 	parseCinematicPlan,
@@ -12,19 +11,20 @@ import {
 	segmentSpans,
 } from "../src/visual/documentary/compile.js";
 import {
-	CINEMATIC_BRAND_THEMES,
-	CINEMATIC_FORMATS,
-} from "../src/visual/documentary/themes.js";
-import {
 	CINEMATIC_TEMPLATE_CATALOG,
 	CINEMATIC_TRANSITION_PRESETS,
 	recommendMotionForTemplate,
 } from "../src/visual/documentary/patterns.js";
+import { parseCinematicCliArgs } from "../src/visual/documentary/run.js";
+import type { CinematicTimedPart } from "../src/visual/documentary/schema.js";
 import {
 	computeStatFontSize,
 	splitJapaneseCaptionLines,
 } from "../src/visual/documentary/text.js";
-import type { CinematicTimedPart } from "../src/visual/documentary/schema.js";
+import {
+	CINEMATIC_BRAND_THEMES,
+	CINEMATIC_FORMATS,
+} from "../src/visual/documentary/themes.js";
 
 const timed: CinematicTimedPart[] = [
 	{

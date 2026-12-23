@@ -1,11 +1,5 @@
 import { z } from "zod";
 import {
-	type CinematicBrandId,
-	type CinematicFormatId,
-	resolveBrandTheme,
-	resolveFormatSpec,
-} from "./themes.js";
-import {
 	type CinematicCaption,
 	type CinematicPlan,
 	CinematicPlanSchema,
@@ -14,6 +8,12 @@ import {
 	type CinematicScene,
 	type CinematicTimedPart,
 } from "./schema.js";
+import {
+	type CinematicBrandId,
+	type CinematicFormatId,
+	resolveBrandTheme,
+	resolveFormatSpec,
+} from "./themes.js";
 
 export const CINEMATIC_FPS = 30;
 export const CINEMATIC_WIDTH = 1920;
@@ -184,8 +184,7 @@ export function buildCinematicRenderInput(input: {
 			showChapterLabel: theme.defaults.showChapterLabel,
 			captionStyle:
 				formatId === "shorts" ? "tiktok" : theme.defaults.captionStyle,
-			showWaveform:
-				formatId === "shorts" ? true : theme.defaults.showWaveform,
+			showWaveform: formatId === "shorts" ? true : theme.defaults.showWaveform,
 		},
 		scenes,
 		captions,

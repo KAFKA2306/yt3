@@ -1,7 +1,7 @@
 import { type CinematicPlan, CinematicPlanSchema } from "./schema.js";
 import {
-	type CinematicBrandId,
 	CINEMATIC_BRAND_THEMES,
+	type CinematicBrandId,
 	type CinematicFormatId,
 } from "./themes.js";
 
