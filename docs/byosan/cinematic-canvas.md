@@ -28,14 +28,85 @@ source/feature_spec.json（台本・統計・セクション）
 | `hero` | 全画面AIイラスト＋見出し＋数字チップ | image, kicker, title, subtitle, stats, align |
 | `stat` | 1〜3個の巨大数字（カウントアップ可） | title, stats[{value,label,detail,color,numeric{from,to,prefix,suffix,decimals}}], tone |
 | `compare` | 横棒比較 | title, bars[{label,display,value,color}], footnote |
+| `line_chart` | 折れ線グラフ | title, points[{label,value,highlight,note}], unit, color, footnote |
+| `timeline` | 年表 | title, events[{date,label,detail,highlight}], footnote |
+| `audiogram` | 音声連動波形（`template-audiogram` 準拠） | kicker, title, subtitle, bars |
 | `quote` | 引用・問い | kicker, quote, author, tone |
 | `flow` | 因果・手順のカード連鎖 | title, steps[{label,detail,highlight}], footnote |
 | `list` | 4本柱・逃げ道封じ（取り消し線アニメ） | title, items[{label,detail,strike,highlight}], footnote |
 | `end` | 締めの問い | kicker, title, subtitle |
 
 - `tone`: `light`（紙面ブルー）/ `warm`（生成り〜アンバー）/ `dark`（深夜のネイビー）/ `violet`（ラベンダー）
+- `motion`（任意・省略時はテンプレート既定値）: `none`（固定）/ `ken_burns`（緩やかなズーム＋微細パン）/ `slow_pan`（横移動）/ `spotlight`（わずかな寄り＋周辺減光）
+- `highlight`（任意）: `none` / `pulse`（強調フラッシュ）/ `sweep`（斜め光沢スイープ）
+- `transition`（任意・シーン切替、`@remotion/transitions` の `TransitionSeries`）: `none` / `fade` / `slide`（`springTiming`）/ `wipe`
+- `chrome`（プラン直下・任意）: `{ "progressBar": "chapters" | "bar" | "none", "showChapterLabel": true, "captionStyle": "classic" | "tiktok", "showWaveform": false }`。
+  - `chapters` では上部進捗バーに `chapter` シーンの区切り目盛りと現在の章ラベルを表示する。
+  - `captionStyle: "tiktok"` では `template-tiktok` 準拠のポップイン＋強調スタイル字幕を使う。
+  - `showWaveform: true` では `@remotion/media-utils`（`useAudioData` / `visualizeAudio`）を使った波形バーを下部左側に重ねる（`audioSrc` が無いプレビュー時は安全にフォールバック）。
+- **採用した Remotion 公式パッケージ / テンプレート**（すべて `remotion` と同一の `4.0.539` で固定）:
+  - `@remotion/transitions`: `TransitionSeries` + `fade` / `slide` / `wipe` + `linearTiming` / `springTiming`
+  - `@remotion/paths`: `evolvePath`（`line_chart` の折れ線描画アニメーション）
+  - `@remotion/media-utils`: `useAudioData` / `visualizeAudio`（`template-audiogram` 準拠の波形表示）
+  - `template-tiktok` 準拠の動的字幕プリセット（`chrome.captionStyle: "tiktok"`）
+- コード側の定番カタログ（使い分け・推奨モーション・遷移プリセット）は `src/visual/documentary/patterns.ts`（`CINEMATIC_TEMPLATE_CATALOG` / `CINEMATIC_MOTION_PRESETS` / `CINEMATIC_TRANSITION_PRESETS` / `recommendMotionForTemplate`）に定義されている。
+- **ブランド別テーマ（共通コア＋設定分離）**: `src/visual/documentary/themes.ts`（`CINEMATIC_BRAND_THEMES`）
+  - `byosan`（既定）: 秒算マネー向けライト系エディトリアル。`chapters` 進捗バー＋`slide`/`fade`＋`classic` 字幕。
+  - `yawa`: 夜話アーカイブ向けダーク系。静かな `fade`＋`ken_burns`＋控えめ波形。
+  - `humanity`: 雨晴はうの人類観測所向けバイオレット系。`audiogram`＋`tiktok` 歌詞字幕＋`wipe`/`fade`。
+- **縦型 Shorts（9:16）**: `format: "shorts"` を指定すると `1080×1920`（YouTube Shorts セーフゾーン余白＋`tiktok` 字幕＋波形オーバーレイ）で出力される。未指定時は従来どおり `landscape`（`1920×1080`）。
+- **薄いアダプタ**: `src/visual/documentary/adapters.ts` に `buildYawaCinematicPlan` / `buildHumanityCinematicPlan` / `buildShortsCinematicPlan` を用意。既存の Python スクリプト（`scripts/yawa_jizura.py` / `scripts/humanity_pv.py` / `scripts/shorts_jizura.py`）のデフォルト挙動は変更していない。
+- **CLI オプション解析**: `src/visual/documentary/run.ts` の `parseCinematicCliArgs` で `--brand <byosan|yawa|humanity>` と `--format <landscape|shorts>` を解決できる（未指定時は `byosan` / `landscape`）。
+- **最小確認コマンド（plan 生成 → コンパイル検証）**:
+```bash
+bun -e '
+import { buildShortsCinematicPlan } from "./src/visual/documentary/adapters.ts";
+import { buildCinematicRenderInput } from "./src/visual/documentary/compile.ts";
+const plan = buildShortsCinematicPlan({ brandId: "humanity", title: "夜の観測記録" });
+const input = buildCinematicRenderInput({
+  plan,
+  timed: [{ index: 0, sourceSegmentIndex: 0, partIndex: 0, text: "星が落ちる前に名前を呼んだ", duration: 5, start: 0 }],
+  totalSeconds: 5,
+});
+console.log(input.width, input.height, input.themeId, input.format);
+'
+```
 - シーンは `segment`（feature_spec の何番目のブロックか）と `at`（そのブロック内 0..1 の開始位置）で配置する。`at` を省略した場合は `weight` 比で自動分割。ブロック末尾まで次のシーンが無い場合は自動で引き伸ばす。
 - 画像が無い `hero` は背景グラデーションでフォールバックする。
+
+### 定番パターン使い分け（最小サンプル）
+
+```json
+{
+  "schemaVersion": "byosan_cinematic_v1",
+  "chrome": { "progressBar": "chapters", "showChapterLabel": true },
+  "scenes": [
+    {
+      "id": "ch1", "segment": 0, "at": 0, "template": "chapter",
+      "kicker": "第1章", "title": "予言と現実"
+    },
+    {
+      "id": "lc1", "segment": 0, "at": 0.4, "template": "line_chart",
+      "motion": "slow_pan", "highlight": "sweep",
+      "title": "計算量の推移", "unit": "倍",
+      "points": [
+        { "label": "2024", "value": 1 },
+        { "label": "2025", "value": 4 },
+        { "label": "2026", "value": 16, "highlight": true }
+      ]
+    },
+    {
+      "id": "tl1", "segment": 1, "at": 0, "template": "timeline",
+      "motion": "slow_pan", "highlight": "pulse",
+      "title": "主な出来事",
+      "events": [
+        { "date": "2024/06", "label": "論考公開", "detail": "165ページ" },
+        { "date": "2026/07", "label": "急落", "detail": "-67%", "highlight": true }
+      ]
+    }
+  ]
+}
+```
 
 ## plan の例
 
