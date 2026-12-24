@@ -107,8 +107,6 @@ task improve:report
 task movie:generate PLAN=<plan.json>
 task analytics:refresh
 task asmr:ops
-task up
-task down
 task serve
 ```
 

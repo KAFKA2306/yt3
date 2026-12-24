@@ -9,6 +9,7 @@ import {
 	RunStage,
 } from "../../io/core.js";
 import { evaluateCreativeFreshness } from "../../io/utils/creative_freshness.js";
+import { kafbrandVoiceMissingFiles } from "../../io/utils/kafbrand_voice.js";
 import { ScriptIntegrityLinter } from "../../io/utils/qa/script_linter.js";
 import type {
 	AgentState,
@@ -20,23 +21,10 @@ import type {
 	ScriptLine,
 } from "../types.js";
 import { AuditReportSchema } from "../types.js";
-import { compareVoiceMaps, getCanonicalVoiceMap } from "../voice_registry.js";
 
 type CommandOutput = "stdout" | "merged" | "silent";
 
 export const REQUIRED_SYSTEMD_SERVICES = ["yt3-resident-agent.timer"] as const;
-
-export function isVoicevoxAvailableOnDemand(checks: {
-	containerAvailable: boolean;
-	imageAvailable: boolean;
-	endpointReachable: boolean;
-}): boolean {
-	return (
-		checks.containerAvailable ||
-		checks.imageAvailable ||
-		checks.endpointReachable
-	);
-}
 
 export const runCommand = (
 	argv: string[],
@@ -146,9 +134,8 @@ export class AuditAgent extends BaseAgent {
 		if (state.bucket !== "yawa_archive")
 			Object.assign(results, this.auditCreativeFreshness(state, evidence));
 
-		// 4. VOICE ROLE INTEGRITY (Speaker Assignment Audit)
+		// 4. VOICE SEPARATION (acoustic audit of the spoken lines)
 		if (state.script) {
-			Object.assign(results, this.auditVoiceRoles(state, evidence));
 			if (state.bucket !== "yawa_archive")
 				Object.assign(results, await this.auditAcoustics(state, evidence));
 		}
@@ -221,25 +208,17 @@ export class AuditAgent extends BaseAgent {
 		});
 
 		// New: Voice Assignment Report
-		if (
-			evidence.voice_forensic ||
-			evidence.voice_mismatches ||
-			evidence.voice_config_collisions
-		) {
+		if (evidence.voice_forensic) {
 			fs.writeJsonSync(
 				path.join(auditDir, "voice_assignment_report.json"),
 				{
 					timestamp: new Date().toISOString(),
 					run_id: state.run_id || path.basename(this.store.runDir),
 					summary: {
-						config_uniqueness: results.voice_config_uniqueness?.status,
-						manifest_integrity: results.voice_integrity?.status,
 						acoustic_separation: results.voice_collapse?.status,
 					},
 					checks: results,
 					evidence: {
-						mismatches: evidence.voice_mismatches,
-						config_collisions: evidence.voice_config_collisions,
 						forensic: evidence.voice_forensic,
 					},
 				},
@@ -1013,238 +992,6 @@ export class AuditAgent extends BaseAgent {
 	}
 
 	/**
-	 * Voice Role Audit: Ensures the correct Voice ID was used for each speaker role.
-	 * Cross-references script.yaml with audio/manifest.json.
-	 */
-	private auditVoiceRoles(
-		state: AgentState,
-		evidence: Record<string, unknown>,
-	): Record<string, AuditCheck> {
-		const checks: Record<string, AuditCheck> = {};
-
-		const canonicalVoiceMap = getCanonicalVoiceMap(state.bucket);
-		if (!canonicalVoiceMap) {
-			checks.voice_registry_alignment = {
-				name: "Voice Role: Canonical Registry Alignment",
-				description:
-					"Ensures the run bucket has a canonical speaker-to-voice registry.",
-				status: "FAIL",
-				details: `No canonical voice registry is defined for bucket '${state.bucket || "unknown"}'.`,
-				critical: true,
-				type: "DETERMINISTIC",
-			};
-			evidence.voice_registry_error = `Unknown bucket '${state.bucket || "unknown"}'`;
-			return checks;
-		}
-
-		// 1. Canonical registry alignment audit
-		const ttsCfg = this.config.providers?.tts?.voicevox?.speakers || {};
-		const configVsCanonical = compareVoiceMaps(canonicalVoiceMap, ttsCfg);
-		checks.voice_registry_alignment = {
-			name: "Voice Role: Canonical Registry Alignment",
-			description:
-				"Ensures the active config matches the canonical bucket voice registry.",
-			status:
-				configVsCanonical.missing.length === 0 &&
-				configVsCanonical.extra.length === 0 &&
-				configVsCanonical.mismatches.length === 0
-					? "PASS"
-					: "FAIL",
-			details:
-				configVsCanonical.missing.length ||
-				configVsCanonical.extra.length ||
-				configVsCanonical.mismatches.length
-					? [
-							configVsCanonical.missing.length
-								? `Missing: ${configVsCanonical.missing.join(", ")}`
-								: null,
-							configVsCanonical.extra.length
-								? `Extra: ${configVsCanonical.extra.join(", ")}`
-								: null,
-							configVsCanonical.mismatches.length
-								? `Mismatched: ${configVsCanonical.mismatches.join(", ")}`
-								: null,
-						]
-							.filter(Boolean)
-							.join("; ")
-					: "Config matches canonical voice registry",
-			critical: true,
-			type: "DETERMINISTIC",
-		};
-		evidence.voice_registry_expected = canonicalVoiceMap;
-		evidence.voice_registry_actual = ttsCfg;
-		evidence.voice_registry_diff = configVsCanonical;
-
-		// 2. Config uniqueness Audit
-		const voiceToSpeakers: Record<number, string[]> = {};
-		const configCollisions: string[] = [];
-
-		for (const [speaker, id] of Object.entries(ttsCfg)) {
-			if (!voiceToSpeakers[id]) voiceToSpeakers[id] = [];
-			voiceToSpeakers[id].push(speaker);
-		}
-
-		for (const [id, speakers] of Object.entries(voiceToSpeakers)) {
-			if (speakers.length > 1) {
-				const canonicalGroup = Object.entries(canonicalVoiceMap)
-					.filter(([, voiceId]) => voiceId === Number(id))
-					.map(([speaker]) => speaker)
-					.sort();
-				const actualGroup = [...speakers].sort();
-				const isAllowed =
-					canonicalGroup.length > 0 &&
-					canonicalGroup.length === actualGroup.length &&
-					canonicalGroup.every(
-						(speaker, index) => speaker === actualGroup[index],
-					);
-				if (!isAllowed) {
-					configCollisions.push(`ID ${id} shared by: ${speakers.join(", ")}`);
-				}
-			}
-		}
-
-		checks.voice_config_uniqueness = {
-			name: "Voice Role: Config Uniqueness",
-			description:
-				"Ensures different canonical speakers do not share the same Voice ID.",
-			status: configCollisions.length === 0 ? "PASS" : "QUALITY_FAIL",
-			details:
-				configCollisions.length > 0
-					? `Config collision: ${configCollisions.join("; ")}`
-					: "Config uniqueness verified",
-			critical: true,
-			type: "DETERMINISTIC",
-		};
-		evidence.voice_config_collisions = configCollisions;
-
-		// 3. Manifest Integrity Audit
-		const manifestPath = path.join(this.store.audioDir(), "manifest.json");
-
-		if (!fs.existsSync(manifestPath)) {
-			evidence.voice_error = "Audio manifest missing. Cannot verify roles.";
-			checks.voice_integrity = {
-				name: "Voice Role: Integrity Check",
-				description: "Verification of speaker-to-voice mapping.",
-				status: "INFRA_FAIL",
-				details: "Missing audio manifest.",
-				critical: true,
-				type: "DETERMINISTIC",
-			};
-			return checks;
-		}
-
-		const manifest = fs.readJsonSync(manifestPath);
-		if (!manifest || !manifest.voice_map || !manifest.chunks) {
-			evidence.voice_error = "Invalid audio manifest format.";
-			return {
-				...checks,
-				voice_integrity: {
-					name: "Voice Role: Integrity Check",
-					description: "Verification of speaker-to-voice mapping.",
-					status: "INFRA_FAIL",
-					details: "Invalid manifest format.",
-					critical: true,
-					type: "DETERMINISTIC",
-				},
-			};
-		}
-
-		const scriptLines = state.script?.lines || [];
-		const mismatches: string[] = [];
-		const manifestVsCanonical = compareVoiceMaps(
-			canonicalVoiceMap,
-			manifest.voice_map || {},
-		);
-		evidence.voice_manifest_expected = canonicalVoiceMap;
-		evidence.voice_manifest_actual = manifest.voice_map;
-		evidence.voice_manifest_diff = manifestVsCanonical;
-
-		if (
-			manifestVsCanonical.missing.length ||
-			manifestVsCanonical.extra.length ||
-			manifestVsCanonical.mismatches.length
-		) {
-			mismatches.push(
-				`Manifest registry drift: ${[
-					manifestVsCanonical.missing.length
-						? `missing ${manifestVsCanonical.missing.join(", ")}`
-						: "",
-					manifestVsCanonical.extra.length
-						? `extra ${manifestVsCanonical.extra.join(", ")}`
-						: "",
-					manifestVsCanonical.mismatches.length
-						? `mismatch ${manifestVsCanonical.mismatches.join(", ")}`
-						: "",
-				]
-					.filter(Boolean)
-					.join("; ")}`,
-			);
-		}
-
-		for (let i = 0; i < scriptLines.length; i++) {
-			const line = scriptLines[i];
-			if (!line) continue;
-
-			const expectedSpeaker = line.speaker;
-			const expectedVoiceId = canonicalVoiceMap[expectedSpeaker];
-			const chunk = manifest.chunks[i];
-			const actualVoiceId = chunk?.resolved_voice_id || chunk?.voice_id;
-			const requestedVoiceId = chunk?.tts_requested_voice_id;
-			const actualSpeaker = chunk?.script_speaker || chunk?.speaker;
-
-			if (expectedVoiceId === undefined) {
-				mismatches.push(
-					`Line ${i}: Speaker '${expectedSpeaker}' is not registered in the canonical voice registry.`,
-				);
-				continue;
-			}
-
-			if (actualSpeaker !== expectedSpeaker) {
-				mismatches.push(
-					`Line ${i}: Expected speaker '${expectedSpeaker}', but manifest recorded '${String(actualSpeaker)}'.`,
-				);
-			}
-
-			if (
-				requestedVoiceId === undefined ||
-				requestedVoiceId !== expectedVoiceId
-			) {
-				mismatches.push(
-					`Line ${i}: Expected requested voice ID ${expectedVoiceId} for '${expectedSpeaker}', but found ${String(requestedVoiceId)}.`,
-				);
-			}
-
-			if (actualVoiceId === undefined || actualVoiceId !== expectedVoiceId) {
-				mismatches.push(
-					`Line ${i}: Expected ${expectedSpeaker} (ID: ${expectedVoiceId}), but found ID: ${actualVoiceId}`,
-				);
-			}
-
-			if (chunk?.no_fallback_used === false) {
-				mismatches.push(
-					`Line ${i}: Fallback was used for '${expectedSpeaker}'. No fallback is allowed.`,
-				);
-			}
-		}
-
-		checks.voice_integrity = {
-			name: "Voice Role: Integrity Check",
-			description:
-				"Ensures speaker roles, requested voice IDs, and resolved voice IDs match the canonical registry.",
-			status: mismatches.length === 0 ? "PASS" : "QUALITY_FAIL",
-			details:
-				mismatches.length > 0
-					? `Mismatch detected: ${mismatches.slice(0, 3).join("; ")}`
-					: "All voice roles verified",
-			critical: true,
-			type: "DETERMINISTIC",
-		};
-		evidence.voice_mismatches = mismatches;
-
-		return checks;
-	}
-
-	/**
 	 * Operational Audit: Verifies the integrity of the publishing process and error classification.
 	 * Rejects 'Unknown Error' and missing publish receipts.
 	 */
@@ -1423,61 +1170,21 @@ export class AuditAgent extends BaseAgent {
 			};
 		}
 
-		// 3. Runtime Verification - Voicevox on-demand prerequisites
-		try {
-			let containerAvailable = false;
-			let imageAvailable = false;
-			let endpointReachable = false;
-			try {
-				runCommand(["docker", "inspect", "voicevox-nemo"], {
-					output: "silent",
-				});
-				containerAvailable = true;
-			} catch {}
-			try {
-				runCommand(
-					[
-						"docker",
-						"image",
-						"inspect",
-						"voicevox/voicevox_engine:cpu-ubuntu20.04-latest",
-					],
-					{ output: "silent" },
-				);
-				imageAvailable = true;
-			} catch {}
-			try {
-				runCommand(
-					["curl", "-fsS", "--max-time", "2", "http://localhost:50121/version"],
-					{ output: "silent" },
-				);
-				endpointReachable = true;
-			} catch {}
-			const isAvailable = isVoicevoxAvailableOnDemand({
-				containerAvailable,
-				imageAvailable,
-				endpointReachable,
-			});
-			checks.runtime_voicevox = {
-				name: "Runtime: VoiceVox On-Demand Availability",
+		// 3. Runtime Verification - kafbrand voice model files on this host
+		{
+			const missing = kafbrandVoiceMissingFiles(
+				this.config.providers.tts.kafbrand_voice,
+			);
+			evidence.runtime_kafbrand_voice_missing = missing;
+			checks.runtime_kafbrand_voice = {
+				name: "Runtime: kafbrand Voice Model Availability",
 				description:
-					"Checks that VoiceVox can be started on demand or is reachable; it may be stopped outside TTS runs.",
-				status: isAvailable ? "PASS" : "FAIL",
-				details: JSON.stringify({
-					containerAvailable,
-					imageAvailable,
-					endpointReachable,
-				}),
-				critical: false,
-				type: "DETERMINISTIC",
-			};
-		} catch (e) {
-			evidence.runtime_voicevox_error = String(e);
-			checks.runtime_voicevox = {
-				name: "Runtime: VoiceVox Service Health",
-				description: "Checks whether VoiceVox is available to start on demand.",
-				status: "INFRA_FAIL",
-				details: `Service check failed: ${String(e)}`,
+					"Checks that the chibi-tts-torano model files under CHIBI_VOICE_ROOT exist on this host.",
+				status: missing.length === 0 ? "PASS" : "FAIL",
+				details:
+					missing.length === 0
+						? "kafbrand voice model files found"
+						: `Missing: ${missing.join(", ")}`,
 				critical: false,
 				type: "DETERMINISTIC",
 			};
@@ -1730,7 +1437,7 @@ export class AuditAgent extends BaseAgent {
 			status: bypassHuman ? "PASS" : "ASK_USER",
 			details: bypassHuman
 				? "Bypassed via environment variable."
-				: "Visual transitions, thumbnail, and VoiceVox speech must be reviewed manually.",
+				: "Visual transitions, thumbnail, and kafbrand voice speech must be reviewed manually.",
 			critical: !bypassHuman,
 			type: "DETERMINISTIC",
 		};
@@ -2221,26 +1928,6 @@ export class AuditAgent extends BaseAgent {
 					verification_method:
 						"Compare normalized numeric frequency maps between script text and ASR transcript.",
 				};
-			case "voice_config_uniqueness":
-				return {
-					category: "routing",
-					normative_source: "Zero-trust voice routing policy",
-					expected_state:
-						"Each canonical speaker maps to a unique allowed voice ID unless explicitly aliased.",
-					failure_codes: ["VOICE_ROUTING_COLLISION", "CONFIG_ERROR"],
-					verification_method:
-						"Inspect voice configuration and reject duplicate IDs outside the alias allowlist.",
-				};
-			case "voice_integrity":
-				return {
-					category: "routing",
-					normative_source: "Zero-trust manifest integrity policy",
-					expected_state:
-						"Script speakers, resolved voice IDs, and manifest chunks match exactly.",
-					failure_codes: ["VOICE_ROUTING_MISMATCH", "MANIFEST_ERROR"],
-					verification_method:
-						"Cross-check script lines against manifest entries and resolved voice IDs.",
-				};
 			case "voice_collapse":
 				return {
 					category: "acoustics",
@@ -2343,15 +2030,15 @@ export class AuditAgent extends BaseAgent {
 					verification_method:
 						"Run bun biome check src in the repository root and check the exit code.",
 				};
-			case "runtime_voicevox":
+			case "runtime_kafbrand_voice":
 				return {
 					category: "runtime",
 					normative_source: "TTS Engine Service Availability Standard",
 					expected_state:
-						"The VoiceVox Nemo container or image is available to start on demand, or its endpoint is reachable.",
+						"The kafbrand voice model files (chibi-tts-torano and chibi-yomi) exist under CHIBI_VOICE_ROOT.",
 					failure_codes: ["SERVICE_UNAVAILABLE_ON_DEMAND"],
 					verification_method:
-						"Inspect the voicevox-nemo container and configured image, or query /version when the endpoint is already running.",
+						"Check that the model.safetensors, config.json, and words.tsv files named in the configured kafbrand_voice paths exist.",
 				};
 			case "state_transitions":
 				return {
@@ -2542,8 +2229,6 @@ export class AuditAgent extends BaseAgent {
 			audio_loudness: ["AUDIO_QUALITY_ERROR"],
 			video_defects: ["VIDEO_RENDER_ERROR"],
 			asr_loopback: ["ASR_DRIFT"],
-			voice_config_uniqueness: ["VOICE_ROUTING_COLLISION"],
-			voice_integrity: ["VOICE_ROUTING_MISMATCH"],
 			voice_collapse: ["VOICE_COLLAPSE"],
 			infra_health: ["INFRA_FAIL"],
 			publish_receipt: ["MISSING_PUBLISH_RECEIPT"],
@@ -2554,7 +2239,7 @@ export class AuditAgent extends BaseAgent {
 			provenance: ["PROVENANCE_MISSING"],
 			build_compilation: ["COMPILE_ERROR"],
 			build_lint: ["LINT_ERROR"],
-			runtime_voicevox: ["SERVICE_UNAVAILABLE_ON_DEMAND"],
+			runtime_kafbrand_voice: ["SERVICE_UNAVAILABLE_ON_DEMAND"],
 			state_transitions: ["STATE_DESYNCHRONIZATION"],
 			dependency_drift: ["LOCKFILE_INCONSISTENCY"],
 			artifact_decodability: ["VIDEO_CORRUPTION"],
@@ -2600,16 +2285,6 @@ export class AuditAgent extends BaseAgent {
 				{ key: "asr_transcript", label: "ASR transcript output" },
 				{ key: "asr_error", label: "ASR verifier error" },
 			],
-			voice_config_uniqueness: [
-				{
-					key: "voice_config_collisions",
-					label: "Voice configuration collision list",
-				},
-			],
-			voice_integrity: [
-				{ key: "voice_mismatches", label: "Voice manifest mismatches" },
-				{ key: "voice_error", label: "Voice manifest error" },
-			],
 			voice_collapse: [
 				{ key: "voice_forensic", label: "Acoustic forensic report" },
 				{ key: "voice_forensic_error", label: "Acoustic forensic error" },
@@ -2635,10 +2310,10 @@ export class AuditAgent extends BaseAgent {
 				},
 			],
 			build_lint: [{ key: "build_lint_error", label: "Build lint error logs" }],
-			runtime_voicevox: [
+			runtime_kafbrand_voice: [
 				{
-					key: "runtime_voicevox_error",
-					label: "VoiceVox on-demand availability error",
+					key: "runtime_kafbrand_voice_missing",
+					label: "kafbrand voice model files missing",
 				},
 			],
 			state_transitions: [

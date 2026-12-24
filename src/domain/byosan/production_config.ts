@@ -2,6 +2,7 @@ import path from "node:path";
 import fs from "fs-extra";
 import * as yaml from "js-yaml";
 import { z } from "zod";
+import { KafbrandVoiceConfigSchema } from "../../io/utils/kafbrand_voice.js";
 import { ByosanChaptersConfigSchema } from "./description.js";
 import type { SpeechPlan } from "./production_audit.js";
 import { ByosanScenesConfigSchema } from "./scene_spec.js";
@@ -15,17 +16,6 @@ const nonEmptyString = z.string().min(1);
 const positiveInteger = z.number().int().positive();
 const nonNegativeNumber = z.number().nonnegative();
 const stringList = z.array(nonEmptyString).min(1);
-
-const VoiceControlsSchema = z.object({
-	speedScale: z.number().positive(),
-	pitchScale: z.number(),
-	intonationScale: z.number().positive(),
-	volumeScale: z.number().positive(),
-	prePhonemeLength: nonNegativeNumber,
-	postPhonemeLength: nonNegativeNumber,
-	pauseLengthScale: z.number().positive(),
-	outputSamplingRate: positiveInteger,
-});
 
 const VoiceRegisterSchema = z.object({
 	frame_length: positiveInteger,
@@ -102,7 +92,6 @@ const FeatureProductionSchema = z.object({
 		narration_replacements: z.array(
 			z.object({ from: nonEmptyString, to: z.string() }),
 		),
-		voice_controls: VoiceControlsSchema,
 	}),
 	image: z.object({
 		png_compression_level: z.number().int().min(0).max(9),
@@ -225,15 +214,7 @@ const ByosanProductionConfigSchema = z.object({
 	}),
 	providers: z.object({
 		tts: z.object({
-			voicevox: z.object({
-				url: z.url(),
-				speakers: z.object({ 青山龍星: positiveInteger }),
-				timeout_ms: z.object({
-					query: positiveInteger,
-					synthesis: positiveInteger,
-				}),
-				health_timeout_ms: positiveInteger,
-			}),
+			kafbrand_voice: KafbrandVoiceConfigSchema,
 		}),
 	}),
 	feature_production: FeatureProductionSchema,

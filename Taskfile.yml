@@ -419,23 +419,6 @@ tasks:
     desc: "Run ASMR archive/index operations"
     cmds: ["bun --env-file=config/.env src/scripts/asmr_ops.ts"]
 
-  up:
-    desc: "Start local services"
-    cmds:
-      - |
-        if docker inspect voicevox-nemo >/dev/null 2>&1; then
-          if ! docker inspect voicevox-nemo | grep -Eq '"Running":[[:space:]]*true'; then
-            docker start voicevox-nemo
-          fi
-        else
-          docker run -d --name voicevox-nemo --restart no -p 50121:50021 voicevox/voicevox_engine:cpu-ubuntu20.04-latest
-        fi
-
-  down:
-    desc: "Stop local services"
-    cmds:
-      - docker stop voicevox-nemo || true
-
   serve:
     desc: "Start the dashboard and API server"
     cmds: ["bun src/server.ts"]

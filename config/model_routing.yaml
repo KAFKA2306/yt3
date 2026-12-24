@@ -50,6 +50,6 @@ routes:
 
   byosan_narration_cpu:
     provider: local_cpu
-    model: voicevox_nemo
+    model: kafbrand_chibi_tts_torano
     vram_mb: 0
     source_of_truth: "config/domains/byosan_money.yaml"

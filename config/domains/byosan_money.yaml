@@ -110,12 +110,13 @@ providers:
     media: {temperature: 0.1}
     research: {temperature: 0.5}
   tts:
-    voicevox:
-      enabled: true
-      url: "http://localhost:50121"
-      speakers: {青山龍星: 13}
-      timeout_ms: {query: 30000, synthesis: 60000}
-      health_timeout_ms: 5000
+    kafbrand_voice:
+      voice: "torano"
+      model: "models/tts/chibi-tts-torano"
+      yomi: "models/chibi-yomi"
+      yomi_words: "models/chibi-yomi/words.tsv"
+      seed: 42
+      timeout_ms: 300000
 
   manager:
     check_interval_ms: 300000
@@ -147,7 +148,6 @@ automation:
   log_dir: "logs/automation"
   services:
     - {name: "aim_dashboard", command: ["aim", "up", "--host", "127.0.0.1", "--port", "43800"]}
-    - {name: "voicevox", command: ["bash", "scripts/voicevox_manager.sh", "start"]}
   schedules:
     - {name: "workflow_daily_0700_systemd", command: ["# Managed by systemd timer"], cron: "0 7 * * *"}
     - {name: "trend_workflow_hourly", command: ["npx", "tsx", "src/index.ts"], args: ["--trend-mode"], cron: "0 * * * *"}
@@ -360,7 +360,6 @@ feature_production:
       - {from: "13F", to: "じゅうさんエフ"}
       - {from: "%", to: "パーセント"}
       - {from: "$", to: ""}
-    voice_controls: {speedScale: 0.95, pitchScale: -0.02, intonationScale: 1.08, volumeScale: 1.0, prePhonemeLength: 0.08, postPhonemeLength: 0.3, pauseLengthScale: 1.15, outputSamplingRate: 48000}
   image:
     png_compression_level: 8
     hero_channels: 3
