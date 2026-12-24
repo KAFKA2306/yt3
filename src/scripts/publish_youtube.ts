@@ -45,6 +45,25 @@ export async function publishRequiredPublicShort(input: {
 	return result.shortVideoId;
 }
 
+/**
+ * Analytics tracking records what was already verified on YouTube; it never
+ * decides whether the publication succeeded. A workspace whose evolution DB
+ * lacks the tables must still finish publishing and run the audio sync.
+ */
+export async function recordTrackingWithoutGatingPublish(
+	label: "full" | "short",
+	runId: string,
+	record: () => unknown,
+): Promise<void> {
+	try {
+		await record();
+	} catch (trackingError) {
+		console.warn(
+			`[EVOLUTION_TRACKING_UNAVAILABLE] ${label} run=${runId} error=${trackingError instanceof Error ? trackingError.message : String(trackingError)}`,
+		);
+	}
+}
+
 function canonicalRunId(rawRunId: string, bucket: string): string {
 	const runId = rawRunId.includes("/") ? rawRunId : `${bucket}/${rawRunId}`;
 	const [domain, name, ...rest] = runId.split("/");
@@ -107,19 +126,16 @@ async function main() {
 			if (!results.youtube?.video_id) {
 				throw new Error("Full YouTube publication returned no video ID");
 			}
-			try {
+			const fullVideoId = results.youtube.video_id;
+			await recordTrackingWithoutGatingPublish("full", runId, async () => {
 				await recordVerifiedEvolutionRun({
 					bucket: profile.bucket,
 					runId,
 					runDir: store.runDir,
-					videoId: results.youtube.video_id,
+					videoId: fullVideoId,
 				});
 				console.log(`[EVOLUTION_TRACKING] recorded run=${runId}`);
-			} catch (trackingError) {
-				console.warn(
-					`[EVOLUTION_TRACKING_UNAVAILABLE] run=${runId} error=${trackingError instanceof Error ? trackingError.message : String(trackingError)}`,
-				);
-			}
+			});
 			if (profile.profileName === "byosan") {
 				const playlist = await ensureByosanPlaylistForPublicVideo(
 					results.youtube.video_id,
@@ -167,10 +183,13 @@ async function main() {
 					runDir: store.runDir,
 					mainPublication: results.youtube,
 				});
-				recordVerifiedShortRun({
-					runId,
-					runDir: store.runDir,
-					shortVideoId,
+				await recordTrackingWithoutGatingPublish("short", runId, () => {
+					recordVerifiedShortRun({
+						runId,
+						runDir: store.runDir,
+						shortVideoId,
+					});
+					console.log(`[EVOLUTION_TRACKING] recorded short run=${runId}`);
 				});
 			}
 		}
