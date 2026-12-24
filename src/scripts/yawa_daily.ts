@@ -31,11 +31,11 @@ import {
 	shouldGenerateYawaImages,
 	type VoiceDesign,
 	validateDraft,
-	validateYawaOpeningHook,
 	validateYawaTitleIntegrity,
 	type YawaCast,
 	type YawaCharacter,
 	yawaAudit,
+	yawaOpeningHookFindings,
 } from "../domain/yawa_daily.js";
 import {
 	buildYawaLoopMixFilter,
@@ -413,12 +413,17 @@ const OpeningRepairSchema = z.object({
 		.length(2),
 });
 
+/**
+ * Repairs the opening once when the hook findings call for it. Any finding
+ * that survives the repair is returned for the quality record, not thrown.
+ */
 function repairOpeningIfNeeded(draft: ScriptDraft): {
 	draft: ScriptDraft;
 	receipt?: CreativeReceipt;
+	findings: string[];
 } {
-	const failures = validateYawaOpeningHook(draft);
-	if (!failures.length) return { draft };
+	const failures = yawaOpeningHookFindings(draft);
+	if (!failures.length) return { draft, findings: [] };
 	const current = flattenPerformances(draft).slice(0, 2);
 	const repaired = invokeCreativeStructured({
 		name: "yawa_opening_repair",
@@ -438,10 +443,11 @@ function repairOpeningIfNeeded(draft: ScriptDraft): {
 		draft,
 		repaired.value.performances,
 	);
-	const remaining = validateYawaOpeningHook(updated);
-	if (remaining.length)
-		throw new StepFailure("script-validation", remaining.join("; "));
-	return { draft: updated, receipt: repaired.receipt };
+	return {
+		draft: updated,
+		receipt: repaired.receipt,
+		findings: yawaOpeningHookFindings(updated),
+	};
 }
 
 const tokenGuard = `
@@ -565,6 +571,7 @@ function generateScript(
 	const existed = fs.existsSync(file);
 	let draft: ScriptDraft;
 	let openingRepairReceipt: CreativeReceipt | undefined;
+	let openingFindings: string[] = [];
 	if (existed) {
 		draft = ScriptDraftSchema.parse(fs.readJsonSync(file));
 	} else {
@@ -584,6 +591,7 @@ function generateScript(
 			const openingRepair = repairOpeningIfNeeded(draft);
 			draft = openingRepair.draft;
 			openingRepairReceipt = openingRepair.receipt;
+			openingFindings = openingRepair.findings;
 			writeJsonAtomic(path.join(dir, "creative_authoring.json"), {
 				model_routes: {
 					draft: authored.receipt,
@@ -642,6 +650,7 @@ function generateScript(
 			const openingRepair = repairOpeningIfNeeded(draft);
 			draft = openingRepair.draft;
 			openingRepairReceipt = openingRepair.receipt;
+			openingFindings = openingRepair.findings;
 			const activeVoiceCastIds = draft.voices.map(
 				(v) => v.character_id || v.id,
 			);
@@ -719,7 +728,16 @@ function generateScript(
 	if (failures.length)
 		throw new StepFailure("script-validation", failures.join("; "));
 	validateTtsInputs(draft);
-	if (!existed) writeJsonAtomic(file, draft);
+	if (!existed) {
+		writeJsonAtomic(path.join(dir, "audit", "quality_findings.json"), {
+			schema_version: "yt3.quality-findings.v1",
+			findings: openingFindings.map((message) => ({
+				field: "opening_hook",
+				message,
+			})),
+		});
+		writeJsonAtomic(file, draft);
+	}
 	return draft;
 }
 
