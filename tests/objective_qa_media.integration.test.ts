@@ -3,9 +3,19 @@ import { spawnSync } from "node:child_process";
 import os from "node:os";
 import path from "node:path";
 import fs from "fs-extra";
-import { assertObjectiveMediaPublication } from "../src/domain/objective_qa_gate.js";
+import {
+	assertObjectiveMediaPublication,
+	type ObjectiveQaInput,
+} from "../src/domain/objective_qa_gate.js";
 
 const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "yt3-objective-qa-"));
+/** Each assertion writes its audit beside the media, as the publish path does. */
+function assertObjective(input: ObjectiveQaInput) {
+	return assertObjectiveMediaPublication(
+		input,
+		path.join(tempDir, `${path.basename(input.videoPath)}.objective_qa.json`),
+	);
+}
 const passFile = path.join(tempDir, "pass.mp4");
 const silentIntroFile = path.join(tempDir, "silent-intro.mp4");
 const yawaOpeningGapFile = path.join(tempDir, "yawa-opening-gap.mp4");
@@ -223,7 +233,7 @@ describe("objective media gate integration", () => {
 		metadata: { title: "夜の歌", description: "オリジナル曲" },
 	};
 	test("probes compliant audio and video and allows the upload", () => {
-		const metrics = assertObjectiveMediaPublication({
+		const { metrics } = assertObjective({
 			...input,
 			videoPath: passFile,
 		});
@@ -232,27 +242,42 @@ describe("objective media gate integration", () => {
 		expect(metrics.duration).toBeGreaterThanOrEqual(30);
 		expect(metrics.lufs).toBeGreaterThan(-40);
 	});
-	test("detects and blocks an initial dead-air segment in encoded media", () => {
-		expect(() =>
-			assertObjectiveMediaPublication({ ...input, videoPath: silentIntroFile }),
-		).toThrow("initial_silence");
+	test("records an initial dead-air segment in encoded media without blocking the upload", () => {
+		const audit = assertObjective({ ...input, videoPath: silentIntroFile });
+		expect(audit.status).toBe("PASS_WITH_FINDINGS");
+		expect(audit.issues).toEqual([]);
+		expect(audit.quality_findings.map((issue) => issue.code)).toContain(
+			"initial_silence",
+		);
+		const record = fs.readJsonSync(
+			path.join(tempDir, "silent-intro.mp4.objective_qa.json"),
+		) as { status: string; quality_findings: Array<{ code: string }> };
+		expect(record.status).toBe("PASS_WITH_FINDINGS");
+		expect(record.quality_findings.map((issue) => issue.code)).toContain(
+			"initial_silence",
+		);
 	});
-	test("detects and blocks a Yawa empty gap in the first ten seconds", () => {
-		expect(() =>
-			assertObjectiveMediaPublication({
-				...input,
-				domain: "yawa_archive",
-				videoPath: yawaOpeningGapFile,
-			}),
-		).toThrow("yawa_opening_silence");
+	test("records a Yawa empty gap in the first ten seconds as a quality finding", () => {
+		const audit = assertObjective({
+			...input,
+			domain: "yawa_archive",
+			videoPath: yawaOpeningGapFile,
+		});
+		expect(audit.quality_findings.map((issue) => issue.code)).toContain(
+			"yawa_opening_silence",
+		);
 	});
-	test("detects and blocks an encoded audio level above the true-peak limit", () => {
-		expect(() =>
-			assertObjectiveMediaPublication({ ...input, videoPath: loudFile }),
-		).toThrow(/true_peak|audio_too_loud/);
+	test("records an encoded audio level above the true-peak limit without blocking", () => {
+		const audit = assertObjective({ ...input, videoPath: loudFile });
+		expect(audit.issues).toEqual([]);
+		expect(
+			audit.quality_findings.some((issue) =>
+				/true_peak|audio_too_loud/.test(issue.code),
+			),
+		).toBe(true);
 	});
 	test("keeps a multi-segment compilation below the -1.0 dBTP target after mastering", () => {
-		const metrics = assertObjectiveMediaPublication({
+		const { metrics } = assertObjective({
 			...input,
 			videoPath: compilationFile,
 		});
@@ -269,16 +294,26 @@ describe("objective media gate integration", () => {
 				layout_contract: { text_layout_verified: true },
 			},
 		};
-		const metrics = assertObjectiveMediaPublication({
+		const { metrics } = assertObjective({
 			...shortInput,
 			videoPath: nativeShortFile,
 		});
 		expect(metrics.canvasUtilizationRatio).toBeGreaterThanOrEqual(0.95);
 		expect(() =>
-			assertObjectiveMediaPublication({
+			assertObjective({
 				...shortInput,
 				videoPath: insetShortFile,
 			}),
 		).toThrow(/short_letterbox_or_low_fill/);
+		const record = fs.readJsonSync(
+			path.join(tempDir, "native-size-inset-short.mp4.objective_qa.json"),
+		) as { status: string; issues: Array<{ code: string; kind: string }> };
+		expect(record.status).toBe("BLOCKED");
+		expect(record.issues).toContainEqual(
+			expect.objectContaining({
+				code: "short_letterbox_or_low_fill",
+				kind: "structural",
+			}),
+		);
 	});
 });

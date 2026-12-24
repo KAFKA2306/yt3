@@ -1,6 +1,6 @@
 import path from "node:path";
 import fs from "fs-extra";
-import { AuditAgent } from "./domain/agents/audit.js";
+import { AuditAgent, blockingAuditCheckIds } from "./domain/agents/audit.js";
 import { ScriptSmith } from "./domain/agents/content.js";
 import { type MediaResult, VisualDirector } from "./domain/agents/media.js";
 import { PublishAgent } from "./domain/agents/publish.js";
@@ -181,11 +181,8 @@ export async function runHumanityObservatoryWorkflow(
 	});
 	state = { ...state, audit_results: auditResults };
 
-	const hasCriticalFailure = Object.values(auditResults).some(
-		(r) => r.critical && r.status !== "PASS",
-	);
-
-	if (hasCriticalFailure) {
+	// Only structural critical checks stop publication; quality findings stay in audit/result.json.
+	if (blockingAuditCheckIds(auditResults).length > 0) {
 		AgentLogger.error(
 			"SYSTEM",
 			"HUMANITY_OBSERVATORY",
