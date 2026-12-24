@@ -22,6 +22,25 @@ const FORECAST_CLAIM_PATTERN =
 
 type FeatureDraft = z.infer<typeof ByosanFeatureDraftSchema>;
 
+/**
+ * One detection of a quality rule. Detections never stop publication: the
+ * repairable ones are rewritten or removed in the narration, and every
+ * detection is recorded in the run's audit file for later review.
+ */
+export type QualityFinding = {
+	field: string;
+	index: number;
+	code: string;
+	action:
+		| "rephrased"
+		| "removed_sentence"
+		| "reverted_to_draft"
+		| "recorded_only";
+	before: string;
+	after: string | null;
+	detail?: string;
+};
+
 export type HumanizedFeatureDraft = {
 	draft: FeatureDraft;
 	storySpine: string;
@@ -30,6 +49,7 @@ export type HumanizedFeatureDraft = {
 		before: string;
 		after: string;
 	}>;
+	findings: QualityFinding[];
 	receipt: CreativeReceipt;
 };
 
@@ -37,16 +57,6 @@ function numericValues(value: unknown): Set<string> {
 	const text =
 		typeof value === "string" ? value : (JSON.stringify(value) ?? "");
 	return new Set(canonicalNumberTokens(text));
-}
-
-function assertNoNewNumbers(original: unknown, edited: unknown): void {
-	const allowed = numericValues(original);
-	const added = [...numericValues(edited)].filter(
-		(value) => !allowed.has(value),
-	);
-	if (added.length > 0) {
-		throw new Error(`BYOSAN_HUMANIZER_ADDED_NUMBERS: ${added.join(",")}`);
-	}
 }
 
 function forecastOverlapText(value: string): string {
@@ -80,64 +90,63 @@ function longestSharedRun(first: string, second: string): number {
 	return longest;
 }
 
-export function assertForecastPhrasesSupported(
+/** A forecast statement is supported only when one forecast claim shares its wording and numbers. */
+export function forecastStatementSupported(
 	claims: Array<{ status: string; claim: string }>,
-	publicCopy: string,
-): void {
-	for (const statement of publicCopy
-		.split(/[\n。！？!?]/u)
-		.map((value) => value.trim())
-		.filter((value) => FORECAST_PHRASE_PATTERN.test(value))) {
-		const statementNumbers = numericValues(statement);
-		const normalizedStatement = forecastOverlapText(statement);
-		const supported = claims.some((candidate) => {
-			if (!FORECAST_CLAIM_PATTERN.test(candidate.claim)) return false;
-			const claimNumbers = numericValues(candidate.claim);
-			if (
-				statementNumbers.size > 0 &&
-				![...statementNumbers].every((value) => claimNumbers.has(value))
-			)
-				return false;
-			return (
-				longestSharedRun(
-					normalizedStatement,
-					forecastOverlapText(candidate.claim),
-				) >= 4
-			);
-		});
-		if (!supported) {
-			throw new Error("BYOSAN_HUMANIZER_UNSUPPORTED_FORECAST");
-		}
-	}
+	statement: string,
+): boolean {
+	const statementNumbers = numericValues(statement);
+	const normalizedStatement = forecastOverlapText(statement);
+	return claims.some((candidate) => {
+		if (!FORECAST_CLAIM_PATTERN.test(candidate.claim)) return false;
+		const claimNumbers = numericValues(candidate.claim);
+		if (
+			statementNumbers.size > 0 &&
+			![...statementNumbers].every((value) => claimNumbers.has(value))
+		)
+			return false;
+		return (
+			longestSharedRun(
+				normalizedStatement,
+				forecastOverlapText(candidate.claim),
+			) >= 4
+		);
+	});
 }
 
-function assertNoUnsupportedEarningsPraise(
-	claims: FeatureDraft["claims"],
+function unsupportedForecastCodes(
+	claims: Array<{ status: string; claim: string }>,
+	sentence: string,
+): string[] {
+	return FORECAST_PHRASE_PATTERN.test(sentence) &&
+		!forecastStatementSupported(claims, sentence)
+		? ["unsupported_forecast"]
+		: [];
+}
+
+function earningsPraiseCodes(
+	claims: Array<{ status: string; claim: string }>,
 	publicCopy: string,
-): void {
+): string[] {
 	const hasEstimateComparison = claims.some(({ claim }) =>
 		/(?:市場予想|アナリスト予想|コンセンサス|予想比|予想を上回)/u.test(claim),
 	);
-	if (
-		!hasEstimateComparison &&
+	return !hasEstimateComparison &&
 		/(?:好決算|好業績|予想を上回|予想超え|上振れ)/u.test(publicCopy)
-	) {
-		throw new Error("BYOSAN_HUMANIZER_UNSUPPORTED_EARNINGS_PRAISE");
-	}
+		? ["unsupported_earnings_praise"]
+		: [];
 }
 
-function assertNoUnclaimedMultiple(
-	claims: FeatureDraft["claims"],
+function unclaimedMultipleCodes(
+	claims: Array<{ status: string; claim: string }>,
 	publicCopy: string,
-): void {
+): string[] {
 	const multiple =
 		/(?:倍増|(?:\d+(?:\.\d+)?|[一二三四五六七八九十]+)倍(?:超|以上)?)/u;
-	if (
-		multiple.test(publicCopy) &&
+	return multiple.test(publicCopy) &&
 		!claims.some(({ claim }) => multiple.test(claim))
-	) {
-		throw new Error("BYOSAN_HUMANIZER_UNCLAIMED_MULTIPLE");
-	}
+		? ["unclaimed_multiple"]
+		: [];
 }
 
 function humanizerClaimFacts(
@@ -237,56 +246,77 @@ const META_SPEECH_PATTERNS: Array<[RegExp, string]> = [
 	[/(?:実績と取り違え|見通しを実績)/u, "repeated_warning_in_narration"],
 ];
 
-export function assertSpeakableLines(
-	segments: Array<{ index: number; text: string }>,
-): void {
-	for (const segment of segments) {
-		const relevantBottomQualification =
-			/(?:底値|相場の底).{0,12}保証ではなく/u.test(segment.text);
-		if (
-			/(?:注釈|注記|根拠と限界|限界\s*[:：]|かもしれない|可能性が(?:ある|あります|高い|低い)|ことが(?:あります|ある|ありました)|ことも(?:あります|ある|ありました)|だけではありません|だけでは.{0,16}(?:答え|意味|証明|判断)|(?:答え|結果).{0,12}にならない|予測.{0,12}実績.{0,8}(?:ではない|ではありません|と区別|を区別)|(?:とは|と)言え(?:ない|ません)|断定でき(?:ない|ません)|一概に.{0,12}(?:言えない|言えません)|(?:記事|資料|本文).{0,24}(?:示していない|確認できない|支えない|記載されていない)|因果関係.{0,18}(?:結ばない|つなげない|支えない)|(?:対象と期間|改定値).{0,12}(?:区別|注意)|予測と実績は別|FRBの決定ではありません|投資判断は自己責任|免責事項)/u.test(
-				segment.text,
-			) ||
-			(/保証/u.test(segment.text) && !relevantBottomQualification)
-		) {
-			throw new Error(
-				`BYOSAN_HUMANIZER_FOOTNOTE_OR_EXCUSE: segment=${segment.index} text=${JSON.stringify(segment.text.slice(0, 180))}`,
-			);
-		}
-		for (const [pattern, code] of META_SPEECH_PATTERNS) {
-			if (pattern.test(segment.text)) {
-				throw new Error(
-					`BYOSAN_HUMANIZER_META_SPEECH: ${code} segment=${segment.index} text=${JSON.stringify(segment.text.slice(0, 180))}`,
-				);
-			}
-		}
+const FOOTNOTE_OR_EXCUSE_PATTERN =
+	/(?:注釈|注記|根拠と限界|限界\s*[:：]|かもしれない|可能性が(?:ある|あります|高い|低い)|ことが(?:あります|ある|ありました)|ことも(?:あります|ある|ありました)|だけではありません|だけでは.{0,16}(?:答え|意味|証明|判断)|(?:答え|結果).{0,12}にならない|予測.{0,12}実績.{0,8}(?:ではない|ではありません|と区別|を区別)|(?:とは|と)言え(?:ない|ません)|断定でき(?:ない|ません)|一概に.{0,12}(?:言えない|言えません)|(?:記事|資料|本文).{0,24}(?:示していない|確認できない|支えない|記載されていない)|因果関係.{0,18}(?:結ばない|つなげない|支えない)|(?:対象と期間|改定値).{0,12}(?:区別|注意)|予測と実績は別|FRBの決定ではありません|投資判断は自己責任|免責事項)/u;
+
+/** Codes of every quality rule the text trips. Empty when the text is clean. */
+export function speakableCodes(text: string): string[] {
+	const codes: string[] = [];
+	const relevantBottomQualification =
+		/(?:底値|相場の底).{0,12}保証ではなく/u.test(text);
+	if (
+		FOOTNOTE_OR_EXCUSE_PATTERN.test(text) ||
+		(/保証/u.test(text) && !relevantBottomQualification)
+	) {
+		codes.push("footnote_or_excuse");
 	}
+	for (const [pattern, code] of META_SPEECH_PATTERNS) {
+		if (pattern.test(text)) codes.push(code);
+	}
+	return codes;
 }
 
-export function assertNoSourceNames(
+/** Detects the quality rules in spoken lines without stopping; the caller records them. */
+export function detectSpeakableFindings(
+	field: string,
+	segments: Array<{ index: number; text: string }>,
+): QualityFinding[] {
+	return segments.flatMap(({ index, text }) =>
+		speakableCodes(text).map((code) => ({
+			field,
+			index,
+			code,
+			action: "recorded_only" as const,
+			before: text,
+			after: null,
+		})),
+	);
+}
+
+export function detectSourceNameFindings(
+	field: string,
 	segments: Array<{ index: number; text: string }>,
 	sourceNames: string[],
-): void {
+): QualityFinding[] {
 	const markers = sourceNameMarkers(sourceNames);
-	for (const segment of segments) {
-		for (const marker of markers) {
-			const present = /^[A-Za-z]/u.test(marker)
-				? new RegExp(`\\b${marker}\\b`, "iu").test(segment.text)
-				: segment.text.includes(marker);
-			if (present) {
-				throw new Error(
-					`BYOSAN_HUMANIZER_SOURCE_NAME_IN_PUBLIC_COPY: segment=${segment.index} source=${marker} text=${JSON.stringify(segment.text.slice(0, 180))}`,
-				);
-			}
-		}
-	}
+	return segments.flatMap(({ index, text }) =>
+		markers
+			.filter((marker) =>
+				/^[A-Za-z]/u.test(marker)
+					? new RegExp(`\\b${marker}\\b`, "iu").test(text)
+					: text.includes(marker),
+			)
+			.map((marker) => ({
+				field,
+				index,
+				code: "source_name_in_public_copy",
+				action: "recorded_only" as const,
+				before: text,
+				after: null,
+				detail: marker,
+			})),
+	);
 }
 
-export function assertDistinctDatesStayDistinct(
-	claims: Array<{ claim: string }>,
+/** Whole-copy checks that have no sentence-level rewrite; they are recorded only. */
+export function publicCopyCodes(
+	claims: Array<{ status: string; claim: string }>,
 	angle: string,
 	publicCopy: string,
-): void {
+): string[] {
+	const codes = earningsPraiseCodes(claims, publicCopy).concat(
+		unclaimedMultipleCodes(claims, publicCopy),
+	);
 	const dates = new Set(
 		claims.flatMap(({ claim }) =>
 			[...claim.matchAll(/(20\d{2})[-年](\d{1,2})[-月](\d{1,2})日?/gu)].map(
@@ -296,7 +326,7 @@ export function assertDistinctDatesStayDistinct(
 		),
 	);
 	if (dates.size > 1 && /(?:同じ日|同日)/u.test(publicCopy)) {
-		throw new Error("BYOSAN_HUMANIZER_COLLAPSED_DISTINCT_DATES");
+		codes.push("collapsed_distinct_dates");
 	}
 	const requiredInterval = angle.match(
 		/(?:\d+日後|翌日|翌週|翌月|数日後)/u,
@@ -306,16 +336,13 @@ export function assertDistinctDatesStayDistinct(
 		requiredInterval &&
 		!publicCopy.normalize("NFKC").includes(requiredInterval.normalize("NFKC"))
 	) {
-		throw new Error("BYOSAN_HUMANIZER_DROPPED_NARRATIVE_INTERVAL");
+		codes.push("dropped_narrative_interval");
 	}
+	return codes;
 }
 
-export function assertResolvedEnding(segments: Array<{ text: string }>): void {
-	const finalSegment = segments.at(-1)?.text.trim();
-	if (!finalSegment) throw new Error("BYOSAN_HUMANIZER_EMPTY_ENDING");
-	if (/[?？][」』）)]?$/u.test(finalSegment)) {
-		throw new Error("BYOSAN_HUMANIZER_UNANSWERED_FINAL_QUESTION");
-	}
+export function unansweredFinalQuestion(text: string): boolean {
+	return /[?？][」』）)]?$/u.test(text.trim());
 }
 
 const NON_COMPANY_LATIN_TERMS = new Set([
@@ -407,9 +434,10 @@ function longestSharedNarrativePhrase(left: string, right: string): string {
 	return leftCharacters.slice(longestEnd - longestLength, longestEnd).join("");
 }
 
-function assertNoRepeatedNarrativeSegments(
+function repeatedNarrativeFindings(
 	segments: Array<{ index: number; text: string }>,
-): void {
+): QualityFinding[] {
+	const findings: QualityFinding[] = [];
 	for (let left = 0; left < segments.length; left += 1) {
 		for (let right = left + 1; right < segments.length; right += 1) {
 			const leftSegment = segments[left];
@@ -420,12 +448,76 @@ function assertNoRepeatedNarrativeSegments(
 				rightSegment.text,
 			);
 			if (repeated.length >= MIN_REPEATED_NARRATIVE_CHARACTERS) {
-				throw new Error(
-					`BYOSAN_HUMANIZER_REPEATED_NARRATIVE: segments=${leftSegment.index},${rightSegment.index} shared=${JSON.stringify(repeated)}`,
-				);
+				findings.push({
+					field: "segment",
+					index: rightSegment.index,
+					code: "repeated_narrative",
+					action: "recorded_only",
+					before: rightSegment.text,
+					after: null,
+					detail: `segments=${leftSegment.index},${rightSegment.index} shared=${repeated}`,
+				});
 			}
 		}
 	}
+	return findings;
+}
+
+/** Attribution frames such as 「資料によると、」 that a spoken line can drop without losing the fact. */
+const DOCUMENT_ATTRIBUTION_PATTERN =
+	/(?:本論文|同研究|この研究|研究所|報告書|レポート|記事|資料|出典|論文)(?:によると|によれば|では)[、，,\s]*/gu;
+
+function splitSentences(text: string): string[] {
+	return text
+		.split(/(?<=[。！？!?])/u)
+		.map((sentence) => sentence.trim())
+		.filter(Boolean);
+}
+
+export function narrationCodes(
+	text: string,
+	claims: Array<{ status: string; claim: string }>,
+): string[] {
+	return [
+		...speakableCodes(text),
+		...splitSentences(text).flatMap((sentence) =>
+			unsupportedForecastCodes(claims, sentence),
+		),
+	];
+}
+
+export type NarrationRepair = {
+	codes: string[];
+	action: "rephrased" | "removed_sentence" | null;
+	/** null when no clean wording remains; the caller then keeps the draft line. */
+	text: string | null;
+};
+
+/**
+ * Rewrites a flagged narration line: first drops document attribution frames,
+ * then removes only the sentences that still trip a rule. Each rule is checked
+ * again on the result, so a repaired line never carries a detected pattern.
+ */
+export function repairNarration(
+	text: string,
+	claims: Array<{ status: string; claim: string }>,
+): NarrationRepair {
+	const codes = narrationCodes(text, claims);
+	if (codes.length === 0) return { codes, action: null, text };
+	const rephrased = text
+		.replace(DOCUMENT_ATTRIBUTION_PATTERN, "")
+		.replace(/[ \t]{2,}/gu, " ")
+		.trim();
+	if (rephrased && narrationCodes(rephrased, claims).length === 0) {
+		return { codes, action: "rephrased", text: rephrased };
+	}
+	const kept = splitSentences(rephrased || text)
+		.filter((sentence) => narrationCodes(sentence, claims).length === 0)
+		.join("");
+	if (!kept || narrationCodes(kept, claims).length > 0) {
+		return { codes, action: null, text: null };
+	}
+	return { codes, action: "removed_sentence", text: kept };
 }
 
 export function humanizeByosanDraft(
@@ -492,78 +584,148 @@ export function humanizeByosanDraft(
 	if (editsByIndex.size !== draft.segments.length) {
 		throw new Error("BYOSAN_HUMANIZER_SEGMENT_INDEX: missing index");
 	}
-	const editLog = draft.segments.map((segment, index) => {
-		const edit = editsByIndex.get(index);
-		if (!edit) throw new Error(`BYOSAN_HUMANIZER_SEGMENT_INDEX: ${index}`);
-		return {
-			index,
-			before: segment.text,
-			after: edit.text.trim(),
-		};
-	});
+	// A fact can move when sections merge, so numbers are compared against the whole draft.
+	const draftNumbers = numericValues(draft);
+	const findings: QualityFinding[] = [];
+	const editLog: HumanizedFeatureDraft["edits"] = [];
 	const segments = draft.segments.map((segment, index) => {
 		const edit = editsByIndex.get(index);
 		if (!edit) throw new Error(`BYOSAN_HUMANIZER_SEGMENT_INDEX: ${index}`);
-		const text = stripSourceNames(edit.text.trim(), sourceNames);
-		if (!text) throw new Error(`BYOSAN_HUMANIZER_EMPTY_TEXT: segment=${index}`);
-		return {
-			...segment,
-			speaker: "青山龍星" as const,
-			text,
-		};
+		let text = stripSourceNames(edit.text.trim(), sourceNames);
+		const addedNumbers = [...numericValues(text)].filter(
+			(value) => !draftNumbers.has(value),
+		);
+		if (!text || addedNumbers.length > 0) {
+			findings.push({
+				field: "segment",
+				index,
+				code: addedNumbers.length > 0 ? "added_numbers" : "empty_text",
+				action: "reverted_to_draft",
+				before: edit.text.trim(),
+				after: segment.text,
+				detail: addedNumbers.join(",") || undefined,
+			});
+			text = segment.text;
+		} else {
+			const repair = repairNarration(text, draft.claims);
+			if (repair.codes.length > 0) {
+				findings.push({
+					field: "segment",
+					index,
+					code: repair.codes.join(","),
+					action: repair.action ?? "reverted_to_draft",
+					before: text,
+					after: repair.text ?? segment.text,
+				});
+				text = repair.text ?? segment.text;
+			}
+		}
+		editLog.push({ index, before: segment.text, after: text });
+		return { ...segment, speaker: "青山龍星" as const, text };
 	});
-	assertResolvedEnding(segments);
-	const publicLines = [
-		{ index: -13, text: response.value.story_spine },
-		{ index: -4, text: draft.title },
-		{ index: -1, text: draft.descriptionLead },
+
+	// Lines the humanizer does not rewrite are checked and recorded as they stand.
+	const storySpineCandidate = response.value.story_spine.trim();
+	const storySpineHasNewNumbers = [...numericValues(storySpineCandidate)].some(
+		(value) => !draftNumbers.has(value),
+	);
+	const storySpine = storySpineHasNewNumbers
+		? draft.angle
+		: storySpineCandidate;
+	if (storySpineHasNewNumbers) {
+		findings.push({
+			field: "story_spine",
+			index: -13,
+			code: "added_numbers",
+			action: "reverted_to_draft",
+			before: storySpineCandidate,
+			after: storySpine,
+		});
+	}
+	const recordedLines: Array<{ field: string; index: number; text: string }> = [
+		{ field: "title", index: -4, text: draft.title },
+		{ field: "description", index: -1, text: draft.descriptionLead },
 		...draft.descriptionBullets.map((text, index) => ({
+			field: "description_bullet",
 			index: -2 - index,
 			text,
 		})),
 		...segments.flatMap((segment, index) => [
-			{ index, text: segment.text },
-			{ index: 100 + index, text: segment.headline },
-			{ index: 200 + index, text: segment.subheadline },
+			{ field: "segment", index, text: segment.text },
+			{ field: "headline", index: 100 + index, text: segment.headline },
+			{ field: "subheadline", index: 200 + index, text: segment.subheadline },
 			...segment.stats.flatMap((stat, statIndex) => [
-				{ index: 300 + index * 10 + statIndex, text: stat.label },
-				{ index: 400 + index * 10 + statIndex, text: stat.detail },
+				{
+					field: "stat_label",
+					index: 300 + index * 10 + statIndex,
+					text: stat.label,
+				},
+				{
+					field: "stat_detail",
+					index: 400 + index * 10 + statIndex,
+					text: stat.detail,
+				},
 			]),
 		]),
 	];
-	assertSpeakableLines(segments.map(({ text }, index) => ({ index, text })));
-	assertForecastPhrasesSupported(
-		draft.claims,
-		publicLines.map(({ text }) => text).join(" "),
-	);
-	assertNoSourceNames(publicLines, sourceNames);
-	assertNoRepeatedNarrativeSegments(
-		segments.map((segment, index) => ({ index, text: segment.text })),
-	);
-	// A fact can move when sections merge; compare numbers against the whole draft.
-	assertNoNewNumbers(draft, {
-		story_spine: response.value.story_spine,
-		segments: segments.map(({ text }) => ({ text })),
-	});
+	for (const { field, index, text } of recordedLines) {
+		for (const code of narrationCodes(text, draft.claims)) {
+			findings.push({
+				field,
+				index,
+				code,
+				action: "recorded_only",
+				before: text,
+				after: null,
+			});
+		}
+		findings.push(
+			...detectSourceNameFindings(field, [{ index, text }], sourceNames),
+		);
+	}
 	const publicCopy = [
 		draft.title,
 		draft.descriptionLead,
 		...draft.descriptionBullets,
 		...segments.map(({ text }) => text),
 	].join(" ");
-	assertNoUnsupportedEarningsPraise(draft.claims, publicCopy);
-	assertNoUnclaimedMultiple(draft.claims, publicCopy);
-	assertDistinctDatesStayDistinct(draft.claims, draft.angle, publicCopy);
+	for (const code of publicCopyCodes(draft.claims, draft.angle, publicCopy)) {
+		findings.push({
+			field: "public_copy",
+			index: -1,
+			code,
+			action: "recorded_only",
+			before: publicCopy.slice(0, 180),
+			after: null,
+		});
+	}
+	findings.push(
+		...repeatedNarrativeFindings(
+			segments.map((segment, index) => ({ index, text: segment.text })),
+		),
+	);
+	const finalSegment = segments.at(-1);
+	if (finalSegment && unansweredFinalQuestion(finalSegment.text)) {
+		findings.push({
+			field: "segment",
+			index: segments.length - 1,
+			code: "unanswered_final_question",
+			action: "recorded_only",
+			before: finalSegment.text,
+			after: null,
+		});
+	}
 
 	const editedDraft = ByosanFeatureDraftSchema.parse({
 		...draft,
-		angle: response.value.story_spine.trim(),
+		angle: storySpine,
 		segments,
 	});
 	return {
 		draft: editedDraft,
-		storySpine: response.value.story_spine.trim(),
+		storySpine,
 		edits: editLog,
+		findings,
 		receipt: response.receipt,
 	};
 }

@@ -60,9 +60,10 @@ import {
 } from "../domain/byosan/published_sources.js";
 import { BYOSAN_RESEARCH_WATCHPOINT_POLICY } from "../domain/byosan/research_watchpoints.js";
 import {
-	assertNoSourceNames,
-	assertSpeakableLines,
+	detectSourceNameFindings,
+	detectSpeakableFindings,
 	humanizeByosanDraft,
+	type QualityFinding,
 } from "../domain/byosan/spoken_humanizer.js";
 import {
 	TitleFitSchema,
@@ -183,21 +184,37 @@ export function scoreByosanInvestorDemand(
 	return score;
 }
 
+function selectionFinding(code: string): QualityFinding {
+	return {
+		field: "selection",
+		index: -1,
+		code,
+		action: "recorded_only",
+		before: "",
+		after: null,
+	};
+}
+
 export function selectByosanStoryAngle(input: FeatureDraftInput): {
 	selection: StorySelection;
 	selectedInput: FeatureDraftInput;
+	findings: QualityFinding[];
 } {
 	const candidates = [...input.today, ...input.baseline];
 	const coherent = candidates.filter(
 		(article) => !hasConflictingCurrentGrowthRates(article),
 	);
+	const findings: QualityFinding[] = [];
 	if (candidates.length > 0 && coherent.length === 0) {
-		throw new Error("BYOSAN_NO_COHERENT_STORY_CANDIDATE");
+		findings.push(
+			selectionFinding("conflicting_growth_rates_in_all_candidates"),
+		);
 	}
-	const substantive = coherent.filter(
+	const usable = coherent.length > 0 ? coherent : candidates;
+	const substantive = usable.filter(
 		(article) => !isDryCalendarPreview(article),
 	);
-	const pool = (substantive.length > 0 ? substantive : coherent)
+	const pool = (substantive.length > 0 ? substantive : usable)
 		.map((article, index) => ({
 			article,
 			demandScore: scoreByosanInvestorDemand(article),
@@ -261,14 +278,15 @@ export function selectByosanStoryAngle(input: FeatureDraftInput): {
 			(article) => !rejectedUrls.has(article.url),
 		);
 		if (alternatePool.length === 0) {
-			throw new Error("BYOSAN_STORY_SELECTION_ONLY_SOURCE_MISMATCH");
-		}
-		selection = requestSelection(
-			alternatePool,
-			`棄却した題材: ${selection.angle}。出典の数値不一致を動画の題材にしません。候補記事から、事実と仕組みが一貫した別の逆説を選んでください。`,
-		);
-		if (selectionContainsSourceMismatch(selection)) {
-			throw new Error("BYOSAN_STORY_SELECTION_SOURCE_MISMATCH_REPEATED");
+			findings.push(selectionFinding("source_mismatch_without_alternate"));
+		} else {
+			selection = requestSelection(
+				alternatePool,
+				`棄却した題材: ${selection.angle}。出典の数値不一致を動画の題材にしません。候補記事から、事実と仕組みが一貫した別の逆説を選んでください。`,
+			);
+			if (selectionContainsSourceMismatch(selection)) {
+				findings.push(selectionFinding("source_mismatch_repeated"));
+			}
 		}
 	}
 	const selectedByUrl = new Map<string, FeatureDraftInput["today"][number]>();
@@ -310,19 +328,23 @@ export function selectByosanStoryAngle(input: FeatureDraftInput): {
 		{ index: -5, text: selection.payoff },
 		...selection.beats.map((text, index) => ({ index, text })),
 	];
-	assertSpeakableLines(storyLines);
-	assertNoSourceNames(
-		storyLines,
-		selectedArticles.map(({ issuer }) => issuer),
+	findings.push(
+		...detectSpeakableFindings("selection_story", storyLines),
+		...detectSourceNameFindings(
+			"selection_story",
+			storyLines,
+			selectedArticles.map(({ issuer }) => issuer),
+		),
 	);
 	const today = selectedArticles.filter((article) =>
 		input.today.some((candidate) => candidate.url === article.url),
 	);
 	if (today.length === 0) {
-		throw new Error("BYOSAN_STORY_SELECTION_REQUIRES_CURRENT_ARTICLE");
+		findings.push(selectionFinding("no_current_article"));
 	}
 	return {
 		selection,
+		findings,
 		selectedInput: {
 			...input,
 			today,
@@ -665,8 +687,11 @@ export function generateFeatureSpec(
 	storySelection: StorySelection;
 } {
 	const system = dailyConfig().feature_draft.system;
-	const { selection: storySelection, selectedInput } =
-		selectByosanStoryAngle(input);
+	const {
+		selection: storySelection,
+		selectedInput,
+		findings: selectionFindings,
+	} = selectByosanStoryAngle(input);
 	const articles = renderFeatureDraftInput(selectedInput);
 	const lane = input.subject ? "deep_dive_feature" : "daily_selected_news";
 	const titleRules =
@@ -763,16 +788,20 @@ export function generateFeatureSpec(
 		}),
 	});
 	parsed = { ...parsed, title: titleFit.value.title };
-	assertSpeakableLines([{ index: -4, text: parsed.title }]);
-	assertNoSourceNames(
-		[{ index: -4, text: parsed.title }],
-		parsed.sources.map(({ name }) => name),
-	);
+	const titleFindings = [
+		...detectSpeakableFindings("title", [{ index: -4, text: parsed.title }]),
+		...detectSourceNameFindings(
+			"title",
+			[{ index: -4, text: parsed.title }],
+			parsed.sources.map(({ name }) => name),
+		),
+	];
 	fs.outputJsonSync(
 		path.join(runDir, "audit", "spoken_humanization.json"),
 		{
 			story_spine: humanized.storySpine,
 			edits: humanized.edits,
+			findings: [...humanized.findings, ...titleFindings],
 			model_route: humanized.receipt,
 		},
 		{ spaces: 2 },
@@ -824,7 +853,7 @@ export function generateFeatureSpec(
 	);
 	fs.outputJsonSync(
 		path.join(runDir, "audit", "story_selection.json"),
-		storySelection,
+		{ ...storySelection, quality_findings: selectionFindings },
 		{ spaces: 2 },
 	);
 	return {
