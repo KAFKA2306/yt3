@@ -1,3 +1,5 @@
+import type { KafbrandVoiceConfig } from "../io/utils/kafbrand_voice.js";
+
 export interface Rect {
 	x: number;
 	y: number;
@@ -193,12 +195,7 @@ export interface AppConfig {
 			};
 		};
 		tts: {
-			voicevox: {
-				enabled: boolean;
-				url: string;
-				speakers: Record<string, number>;
-				voice_audit?: { allowed_duplicate_groups?: string[][] };
-			};
+			kafbrand_voice: KafbrandVoiceConfig;
 		};
 		manager: {
 			check_interval_ms: number;

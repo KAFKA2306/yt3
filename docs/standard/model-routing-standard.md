@@ -22,7 +22,7 @@ YT3（`byosan` / `yawa` / `humanity`）固有のモデル配分と GPU 排他運
 ## 1. YT3 の GPU 排他運用（RTX 3060 12GB）
 
 1. **共通 GPU 排他ロック（`~/.cache/yt3-gpu.lock`）**: `systemd/yt3-yawa-daily.service`（Irodori TTS）と `systemd/yt3-humanity-music.service`（YuE2）は共通ロックを `flock` で取得し、単発起動・即解放で VRAM 競合を防ぐ。
-2. **CPU / 0-VRAM 分離**: `byosan` の音声は CPU 版 `VOICEVOX Nemo`（port 50121）、3 チャンネルのテキスト執筆・タイトル・L2 ブラインド採点は VRAM 0MB のサブスク CLI（`agy` / `codex`）を使う。
+2. **CPU / 0-VRAM 分離**: `byosan` の音声は CPU の kafbrand 声（`chibi-tts-torano`、話者 `torano`、[ADR 0049](../adr/0049-kafbrand-voice-replaces-voicevox.md)）、3 チャンネルのテキスト執筆・タイトル・L2 ブラインド採点は VRAM 0MB のサブスク CLI（`agy` / `codex`）を使う。
 
 Byosan daily publication and the Yawa/Humanity GPU preparation Taskfile entry points and daily services use `scripts/run_with_gpu_exclusive.sh`: it holds the shared lock, stops `local-llm.service`, verifies actual free VRAM with `nvidia-smi`, runs the task only above `YT3_MIN_FREE_VRAM_MIB`, and leaves the model stopped afterward. Nested Taskfile wrappers reuse the outer lock and admission decision. Humanity's configured 9,000 MiB floor matches `config/music/humanity.yaml`; Yawa uses the same conservative admission floor. Yawa's default Irodori v5 route is the registered INT8 weight-only checkpoint (40 RF steps) in `config/yawa/runtime.yaml`; the fixed-cast reference and Style Caption path are unchanged. Long-form Yawa batch quality and performance remain unevaluated.
 
@@ -36,6 +36,6 @@ Byosan daily publication and the Yawa/Humanity GPU preparation Taskfile entry po
 | Layer 2 ブラインド採点 | `agy` | `gemini-4-argon-high` | 0 MB | `src/scripts/benchmark_judge.ts` |
 | `humanity` 楽曲生成 | ローカル GPU | `YuE2` | 排他単発 | `config/music/humanity.yaml` |
 | `yawa` 固定キャスト音声 | ローカル GPU | `Irodori-TTS-v5-Small-MF`（4-step、参照音声 + Style Caption） | 排他単発 | `config/yawa/runtime.yaml` |
-| `byosan` ナレーション | ローカル CPU | `VOICEVOX Nemo` | 0 MB | `config/domains/byosan_money.yaml` |
+| `byosan` ナレーション | ローカル CPU | `chibi-tts-torano`（kafbrand 声） | 0 MB | `config/domains/byosan_money.yaml` |
 
 ※ホスト共通の CLI 疎通結果・未対応候補・外部有料 API 判定は `~/.gemini/config/workstation.md` を参照する。
