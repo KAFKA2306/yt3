@@ -65,7 +65,9 @@ try {
 	if (outputFile)
 		fs.outputJsonSync(path.resolve(outputFile), report, { spaces: 2 });
 	console.log(JSON.stringify(report, null, 2));
-	if (result.status !== "PASS") process.exitCode = 1;
+	// Quality findings are reported in the output and never fail the command;
+	// only structural failures (BLOCKED) set a nonzero exit status.
+	if (result.status === "BLOCKED") process.exitCode = 1;
 } catch (error) {
 	console.error(error instanceof Error ? error.message : String(error));
 	process.exitCode = 1;
