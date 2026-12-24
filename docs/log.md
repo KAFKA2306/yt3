@@ -1,5 +1,10 @@
 # YT3 Knowledge Bundle Log
 
+## 2026-12-25
+
+- 人類観測所の好み（オーナー承認 #404）を反映。`humanity/SOUL.md` の空色を `#BFE7FF` からラムネ水色 `#A8DDF4` へ改め、雨晴はうを超明るく強く中心に立つキャラクターとし、本丸を「自分の手で選んで、次の変化が楽しみになる体験」へ置き換えた。`humanity/MISSION.md`（v2.1）・`humanity/songwriting.md`・`.agents/skills/humanity-songwriting/SKILL.md` に、説明の具体的な場面からの書き出し、曲ごとに一箇所の意外さ、テンポ 120〜160 BPM と四つ打ち・ユーロビート／レイヴ寄りの推進力を加えた。
+- 同じ方針を `config/music/humanity.yaml`（`generation.tempo_bpm`・`generation.groove`、`story_contract.required_spine`、概要欄の順序）と `src/scripts/humanity_music.ts` の生成指示に反映し、`config/domains/humanity_observatory.yaml` の `humanity_soft_sky` をラムネ水色へ改めた。`foundation.tokens.json`・yawa・byosan は変更していない。
+
 ## 2026-11-20
 
 - `docs/` を OKF v0.3 バンドルとして整備し、`docs/index.md`（`okf_version: "0.3"`）と `docs/log.md` を新設。
