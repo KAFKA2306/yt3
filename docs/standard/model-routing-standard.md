@@ -22,7 +22,7 @@ YT3（`byosan` / `yawa` / `humanity`）固有のモデル配分と GPU 排他運
 ## 1. YT3 の GPU 排他運用（RTX 3060 12GB）
 
 1. **共通 GPU 排他ロック（`~/.cache/yt3-gpu.lock`）**: `systemd/yt3-yawa-daily.service`（Irodori TTS）と `systemd/yt3-humanity-music.service`（YuE2）は共通ロックを `flock` で取得し、単発起動・即解放で VRAM 競合を防ぐ。
-2. **CPU / 0-VRAM 分離**: `byosan` の音声は CPU の kafbrand 声（`chibi-tts-torano`、話者 `torano`、[ADR 0048](../adr/0048-kafbrand-voice-replaces-voicevox.md)）、3 チャンネルのテキスト執筆・タイトル・L2 ブラインド採点は VRAM 0MB のサブスク CLI（`agy` / `codex`）を使う。
+2. **CPU / 0-VRAM 分離**: `byosan` の音声は CPU の kafbrand 声（`chibi-tts-torano`、話者 `torano`、[ADR 0049](../adr/0049-kafbrand-voice-replaces-voicevox.md)）、3 チャンネルのテキスト執筆・タイトル・L2 ブラインド採点は VRAM 0MB のサブスク CLI（`agy` / `codex`）を使う。
 
 Byosan daily publication and the Yawa/Humanity GPU preparation Taskfile entry points and daily services use `scripts/run_with_gpu_exclusive.sh`: it holds the shared lock, stops `local-llm.service`, verifies actual free VRAM with `nvidia-smi`, runs the task only above `YT3_MIN_FREE_VRAM_MIB`, and leaves the model stopped afterward. Nested Taskfile wrappers reuse the outer lock and admission decision. Humanity's configured 9,000 MiB floor matches `config/music/humanity.yaml`; Yawa uses the same conservative admission floor. Yawa's default Irodori v5 route is the registered INT8 weight-only checkpoint (40 RF steps) in `config/yawa/runtime.yaml`; the fixed-cast reference and Style Caption path are unchanged. Long-form Yawa batch quality and performance remain unevaluated.
 

@@ -1,4 +1,4 @@
-# ADR-0048: kafbrand 声（chibi-tts-torano）が VOICEVOX を置き換える
+# ADR-0049: kafbrand 声（chibi-tts-torano）が VOICEVOX を置き換える
 
 ## Status
 
