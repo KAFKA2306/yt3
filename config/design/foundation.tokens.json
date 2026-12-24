@@ -66,12 +66,12 @@
         "$value": {
           "colorSpace": "srgb",
           "components": [
-            0.482353,
-            0.654902,
-            0.882353
+            0.658824,
+            0.866667,
+            0.956863
           ],
           "alpha": 1,
-          "hex": "#7BA7E1"
+          "hex": "#A8DDF4"
         }
       },
       "secondary": {
