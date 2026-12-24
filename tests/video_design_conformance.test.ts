@@ -9,7 +9,7 @@ import {
 } from "../src/scripts/sync_video_design.js";
 
 const SIGNAL = {
-	primary: "#7BA7E1",
+	primary: "#A8DDF4",
 	secondary: "#B8A7E6",
 	accent: "#F7B7C1",
 	success: "#A8D5BA",
