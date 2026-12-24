@@ -22,7 +22,7 @@
 		"thumbnail.title_zone.fill": "color.light.foreground",
 		"thumbnail.title_zone.outer_stroke": "color.light.surface",
 		"thumbnail.title_zone.inner_stroke": "color.light.primary",
-		"thumbnail.subtitle.color": "color.light.primary",
+		"thumbnail.subtitle.color": "color.light.foreground",
 		"shorts.outer_frame.color": "color.light.border",
 		"radius.small": "dimension.radius",
 		"radius.medium": "dimension.radius",
