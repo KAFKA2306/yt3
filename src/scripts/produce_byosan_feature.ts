@@ -45,10 +45,7 @@ import {
 } from "../domain/byosan/voice_register.js";
 import { getByosanVisualSystem } from "../domain/design/kafka_visual_system.js";
 import { runAudioQA } from "../io/utils/audio_qa.js";
-import {
-	TtsOrchestrator,
-	type TtsVoiceControls,
-} from "../io/utils/tts_orchestrator.js";
+import { KafbrandVoice } from "../io/utils/kafbrand_voice.js";
 import { renderCinematicByosanMaster } from "../visual/documentary/run.js";
 
 type FeatureSegment = ByosanFeatureSegment;
@@ -61,7 +58,6 @@ type TimedSegment = FeatureSegment & {
 	start: number;
 	audioPath: string;
 	render: ByosanSceneRender;
-	voice: TtsVoiceControls;
 };
 
 type FeatureSpec = ByosanFeatureSpec;
@@ -70,7 +66,7 @@ const CONFIG = getByosanProductionConfig();
 const F = CONFIG.feature_production;
 const RUN = F.run_layout;
 const FILENAMES = CONFIG.workflow.filenames;
-const VOICEVOX = CONFIG.providers.tts.voicevox;
+const KAFBRAND_VOICE = CONFIG.providers.tts.kafbrand_voice;
 const DESIGN = getByosanVisualSystem();
 const _LANDSCAPE = DESIGN.landscape;
 const _THUMBNAIL = DESIGN.thumbnail;
@@ -959,11 +955,7 @@ async function main(): Promise<void> {
 		fs.ensureDir(path.join(runDir, RUN.audit_dir)),
 		fs.ensureDir(path.join(runDir, RUN.publish_dir)),
 	]);
-	const tts = new TtsOrchestrator({
-		ttsUrl: VOICEVOX.url,
-		speakers: VOICEVOX.speakers,
-		timeout: VOICEVOX.timeout_ms,
-	});
+	const tts = new KafbrandVoice(KAFBRAND_VOICE);
 	const speechPlan = getByosanSpeechPlan();
 	const explanation = ExplanationSchema.parse(
 		await fs.readJson(path.join(runDir, RUN.source_dir, RUN.explanation)),
@@ -979,54 +971,47 @@ async function main(): Promise<void> {
 	const timed: TimedSegment[] = [];
 	const ttsStarted = performance.now();
 	let cursor = 0;
-	await tts.withEngine(async () => {
-		for (let index = 0; index < speechParts.length; index++) {
-			const part = speechParts[index];
-			if (!part) continue;
-			const { segment } = part;
-			const scene = scenes.get(part.segmentIndex);
-			if (!scene) {
-				throw new Error(`BYOSAN_SCENE_MISSING: segment ${part.segmentIndex}`);
-			}
-			const render = resolveSceneRender(
-				scene,
-				spec,
-				explanation,
-				part.partIndex > 0,
-			);
-			const key = createHash("sha256")
-				.update(JSON.stringify({ index, segment }))
-				.digest("hex");
-			const stem = `${String(index).padStart(3, "0")}-${key}`;
-			const audioPath = path.join(audioDir, `${stem}.wav`);
-			const speakerId = VOICEVOX.speakers[segment.speaker];
-			const voice = F.tts.voice_controls;
-			if (!(await fs.pathExists(audioPath))) {
-				console.log(
-					`[TTS ${index + 1}/${speechParts.length}] ${segment.speaker} ${segment.emotion}`,
-				);
-				const result = await tts.synthesize({
-					text: narrationText(segment.text),
-					speakerId,
-					voice,
-				});
-				await fs.writeFile(audioPath, result.audio);
-			}
-			const duration = audioDuration(audioPath);
-			timed.push({
-				...segment,
-				index,
-				sourceSegmentIndex: part.segmentIndex,
-				partIndex: part.partIndex,
-				duration,
-				start: cursor,
-				audioPath,
-				render,
-				voice,
-			});
-			cursor += duration;
+	for (let index = 0; index < speechParts.length; index++) {
+		const part = speechParts[index];
+		if (!part) continue;
+		const { segment } = part;
+		const scene = scenes.get(part.segmentIndex);
+		if (!scene) {
+			throw new Error(`BYOSAN_SCENE_MISSING: segment ${part.segmentIndex}`);
 		}
-	});
+		const render = resolveSceneRender(
+			scene,
+			spec,
+			explanation,
+			part.partIndex > 0,
+		);
+		const key = createHash("sha256")
+			.update(JSON.stringify({ index, segment }))
+			.digest("hex");
+		const stem = `${String(index).padStart(3, "0")}-${key}`;
+		const audioPath = path.join(audioDir, `${stem}.wav`);
+		if (!(await fs.pathExists(audioPath))) {
+			console.log(
+				`[TTS ${index + 1}/${speechParts.length}] ${segment.speaker} ${segment.emotion}`,
+			);
+			const audio = await tts.synthesize({
+				text: narrationText(segment.text),
+			});
+			await fs.writeFile(audioPath, audio);
+		}
+		const duration = audioDuration(audioPath);
+		timed.push({
+			...segment,
+			index,
+			sourceSegmentIndex: part.segmentIndex,
+			partIndex: part.partIndex,
+			duration,
+			start: cursor,
+			audioPath,
+			render,
+		});
+		cursor += duration;
+	}
 	if (spec.production?.format === "evergreen") {
 		if (
 			spec.segments.length < spec.production.minSegments ||
@@ -1052,21 +1037,14 @@ async function main(): Promise<void> {
 		path.join(audioDir, RUN.audio_manifest),
 		{
 			total_chunks: timed.length,
-			voice_map: VOICEVOX.speakers,
-			chunks: timed.map((segment) => {
-				const speakerId = VOICEVOX.speakers[segment.speaker];
-				return {
-					index: segment.index,
-					script_speaker: segment.speaker,
-					tts_requested_voice_id: speakerId,
-					resolved_voice_id: speakerId,
-					no_fallback_used: true,
-					output_path: segment.audioPath,
-					text_preview: segment.text.slice(0, F.tts.manifest_preview_chars),
-					emotion: segment.emotion,
-					voice_controls: segment.voice,
-				};
-			}),
+			voice: KAFBRAND_VOICE.voice,
+			chunks: timed.map((segment) => ({
+				index: segment.index,
+				script_speaker: segment.speaker,
+				output_path: segment.audioPath,
+				text_preview: segment.text.slice(0, F.tts.manifest_preview_chars),
+				emotion: segment.emotion,
+			})),
 		},
 		{ spaces: 2 },
 	);

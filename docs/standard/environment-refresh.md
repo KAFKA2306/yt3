@@ -55,7 +55,7 @@ Stop condition: the cycle ends after step 9, or after step 7 when a rollback com
 - A dirty working tree stops the cycle before any change. Other sessions' changes are never reverted, overwritten, or committed.
 - Never use `--dangerously-skip-permissions`. Headless permissions come only from the allowlist in `scripts/env_refresh.sh`.
 - Never force-push, merge, create or delete branches, `rm -rf`, `git reset --hard`, `git clean`, or run `sudo`.
-- Never execute `task publish`, `task release`, `task up`, `task run`, `task byosan:*`, `task yawa:*`, or `task humanity:*`.
+- Never execute `task publish`, `task release`, `task run`, `task byosan:*`, `task yawa:*`, or `task humanity:*`.
 - Each cycle is capped by `ENV_REFRESH_BUDGET_USD` (default 1) and a 50-minute timeout. The default model is `haiku`; override with `ENV_REFRESH_MODEL`.
 - Overlapping runs are prevented by `flock` on `data/state/environment-refresh.lock`.
 - Credentials, tokens, and private account metadata never go into a commit or a ledger entry.
