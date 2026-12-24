@@ -226,7 +226,8 @@ def import_project(page, project: dict) -> None:
 
 def render(source_video: Path, lrc: Path, output: Path, domain: str,
            topic: str, artist: str, seed: int,
-           start_seconds: float = 0, duration_seconds: float = 60) -> None:
+           start_seconds: float = 0, duration_seconds: float = 60,
+           native_scene: bool = False) -> None:
     if domain not in THEMES:
         raise ValueError(f"unsupported Shorts domain: {domain}")
     if not JIZURA_HTML.is_file() or not JIZURA_VERSION.is_file():
@@ -298,12 +299,13 @@ def render(source_video: Path, lrc: Path, output: Path, domain: str,
                 saved["title"] = ""
                 saved["artist"] = ""
                 saved["overrides"] = page.evaluate(
-                    """p => {
+                    """({p, native}) => {
                         const st=J.resolveStyle(p), parsed=J.parseLyrics(p.lyrics), count=parsed.lines.length;
                         if (!count) throw new Error('Native Short has no timed caption lines');
                         const overrides={};
-                        for(let i=0;i<count;i++) if(!parsed.lines[i].interlude) overrides[String(i)]={single:true,layout:'shortCaption',
-                            enter:'cut',exit:'cut',hold:'still',decor:[],bg:'none',cam:'push'};
+                        const baseOverride=native?{single:true,layout:'shortCaption',enter:'cut',exit:'cut'}:
+                            {single:true,layout:'shortCaption',enter:'cut',exit:'cut',hold:'still',decor:[],bg:'none',cam:'push'};
+                        for(let i=0;i<count;i++) if(!parsed.lines[i].interlude) overrides[String(i)]={...baseOverride};
                         const base=J.plan({...p,overrides},{duration:60});
                         for(let i=0;i<count;i++) {
                             if(parsed.lines[i].interlude) continue;
@@ -313,15 +315,17 @@ def render(source_video: Path, lrc: Path, output: Path, domain: str,
                             if(/[■█]$|(?:\.\.\.|…|⋯)$/u.test(cut.text)) throw new Error(`Incomplete or cursor caption: ${cut.text}`);
                             if(cut.enter!=='cut') throw new Error(`Short caption must enter as a complete phrase: ${cut.text}`);
                             const params={...cut.params,font:st.fonts.display?.[0]||st.fonts.body?.[0]||st.fonts.serif?.[0]};
-                            const locked={utext:cut.utext||cut.text,layout:'shortCaption',enter:'cut',exit:'cut',hold:'still',
-                                inDur:cut.inDur,outDur:cut.outDur,params,decor:[],treat:'none',treatP:{},bg:'none',bgP:{},
-                                cam:'push',camP:{},scheme:cut.scheme,seed:cut.seed,events:[]};
+                            const keep=native?{decor:cut.decor||[],treat:cut.treat||'none',treatP:cut.treatP||{},bg:cut.bg||'none',
+                                bgP:cut.bgP||{},cam:cut.cam||'push',camP:cut.camP||{},hold:cut.hold||'still'}:
+                                {decor:[],treat:'none',treatP:{},bg:'none',bgP:{},cam:'push',camP:{},hold:'still'};
+                            const locked={utext:cut.utext||cut.text,layout:'shortCaption',enter:'cut',exit:'cut',
+                                inDur:cut.inDur,outDur:cut.outDur,params,...keep,scheme:cut.scheme,seed:cut.seed,events:[]};
                             overrides[String(i)]={lock:true,lockedSeed:overrides[String(i)].lockedSeed,lockedCuts:[locked],single:true,
-                                layout:'shortCaption',decor:[],bg:'none',cam:'push'};
+                                layout:'shortCaption',...(native?{}:{decor:[],bg:'none',cam:'push'})};
                         }
                         return overrides;
                     }""",
-                    saved,
+                    {"p": saved, "native": native_scene},
                 )
                 import_project(page, saved)
                 page.wait_for_function(
@@ -389,10 +393,11 @@ def render(source_video: Path, lrc: Path, output: Path, domain: str,
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 10:
-        raise SystemExit("usage: shorts_jizura.py SOURCE.mp4 CAPTIONS.lrc OUTPUT.mp4 DOMAIN TOPIC ARTIST SEED START_SECONDS DURATION_SECONDS")
+    if len(sys.argv) not in (10, 11) or (len(sys.argv) == 11 and sys.argv[10] != "native"):
+        raise SystemExit("usage: shorts_jizura.py SOURCE.mp4 CAPTIONS.lrc OUTPUT.mp4 DOMAIN TOPIC ARTIST SEED START_SECONDS DURATION_SECONDS [native]")
     try:
         render(Path(sys.argv[1]), Path(sys.argv[2]), Path(sys.argv[3]), sys.argv[4],
-               sys.argv[5], sys.argv[6], int(sys.argv[7]), float(sys.argv[8]), float(sys.argv[9]))
+               sys.argv[5], sys.argv[6], int(sys.argv[7]), float(sys.argv[8]), float(sys.argv[9]),
+               len(sys.argv) == 11)
     except (OSError, ValueError, RuntimeError, subprocess.CalledProcessError) as error:
         raise SystemExit(f"SHORTS_JIZURA_RENDER_FAILED: {error}") from error
