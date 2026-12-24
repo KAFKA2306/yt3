@@ -279,6 +279,26 @@ tasks:
         fi
       - bun src/scripts/publish_short.ts replace "{{.RUN}}" "{{.OLD_SHORT_ID}}"
 
+  shorts:standalone:prepare:
+    desc: "Render a vertical 1080x1920 standalone Short in its own run from a VERIFIED public full episode of the same bucket (RUN=<bucket>/<short-run-id> MAIN_RUN=<bucket>/<full-run-id> optional SPEC=<spec.json: title, optional hook and sourceVideo>); does not publish"
+    cmds:
+      - |
+        if [ -z "{{.RUN}}" ] || [ -z "{{.MAIN_RUN}}" ]; then
+          echo "RUN and MAIN_RUN are required" >&2
+          exit 2
+        fi
+      - bun src/scripts/publish_short.ts standalone-prepare "{{.RUN}}" "{{.MAIN_RUN}}" {{if .SPEC}}"{{.SPEC}}"{{end}}
+
+  publish:standalone-short:
+    desc: "Upload one prepared standalone Short once, read back, and mark it VERIFIED (PROFILE=byosan|yawa|humanity RUN=<bucket>/<short-run-id> MAIN_RUN=<bucket>/<full-run-id> optional DRY_RUN=1 runs every pre-upload check without uploading); duplicate-protected; never modifies the full episode"
+    cmds:
+      - |
+        if [ -z "{{.PROFILE}}" ] || [ -z "{{.RUN}}" ] || [ -z "{{.MAIN_RUN}}" ]; then
+          echo "PROFILE, RUN and MAIN_RUN are required" >&2
+          exit 2
+        fi
+      - YOUTUBE_CHANNEL_PROFILE={{.PROFILE}} bun src/scripts/publish_short.ts standalone-publish "{{.RUN}}" "{{.MAIN_RUN}}" {{if eq .DRY_RUN "1"}}--dry-run{{end}}
+
   audio:sync:
     desc: "Retry yt3 audio syndication for prepared and published runs (default: latest 3 valid runs per show; --all or --run <show>/<run-id>)"
     cmds: ["bun src/scripts/sync_audio_feeds.ts {{.CLI_ARGS}}"]
