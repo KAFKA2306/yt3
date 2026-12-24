@@ -17,30 +17,31 @@ JIZURA_HTML = ROOT / "vendor" / "jizura" / "index.html"
 JIZURA_VERSION = ROOT / "vendor" / "jizura" / "VERSION"
 CHROME = Path("/usr/bin/google-chrome")
 
+# Byosan follows the KAFKA SIGNAL light convention used by the full episode
+# (config/design/byosan_video_system_v1.json): canvas #F7F5EF, ink #17233F,
+# pastel primary/secondary/neutral fills, text always in the ink foreground.
+# The HUD is off: its title slot falls back to "UNTITLED" when the Short
+# project carries no title, so the Short never draws it.
 THEMES = {
     "byosan_money": {
-        "style": "hud",
-        "title": "秒算マネー",
-        "scheme": {
-            "bg": "#0A1830", "fg": "#FFF9E8", "sub": "#AEC0D3",
-            "accent": "#FFD36A", "accent2": "#71C5E8", "ink": "#FFF9E8",
-            "dim": "#122541", "ghostA": "#FFD36A", "ghostB": "#71C5E8",
-        },
-        "fx": {"motion": 0.34, "glitch": 0, "chroma": 0.02, "decor": 0.34,
-               "density": 0.34, "texture": 0.12, "flash": False, "onTwos": False,
-               "koma": 0, "hud": "on", "bgSwitch": 0.08, "hideNo": True, "hideTime": True},
-    },
-    "byosan_money_light": {
         "style": "paper",
         "title": "秒算マネー",
         "scheme": {
-            "bg": "#F7F5EF", "fg": "#17233F", "sub": "#3E4A66",
-            "accent": "#2F6DB5", "accent2": "#7BA7E1", "ink": "#17233F",
-            "dim": "#E8E4DA", "ghostA": "#7BA7E1", "ghostB": "#B8A7E6",
+            "bg": "#F7F5EF", "fg": "#17233F", "sub": "#8FA1B3",
+            "accent": "#7BA7E1", "accent2": "#B8A7E6", "ink": "#17233F",
+            "dim": "#FFFFFF", "ghostA": "#7BA7E1", "ghostB": "#B8A7E6",
         },
         "fx": {"motion": 0.30, "glitch": 0, "chroma": 0, "decor": 0.24,
                "density": 0.28, "texture": 0.12, "flash": False, "onTwos": False,
                "koma": 0, "hud": "off", "bgSwitch": 0.08, "hideNo": True, "hideTime": True},
+        "palette": {
+            "banner_fill": "rgba(255,255,255,0.94)", "banner_stroke": "rgba(143,161,179,0.45)",
+            "banner_accent": "#7BA7E1", "banner_ink": "#17233F", "banner_ink_stroke": "rgba(255,255,255,0.95)",
+            "caption_metric": "#17233F", "caption_shadow": "rgba(23,35,63,0.18)",
+            "deco_wave": "rgba(123,167,225,0.48)", "deco_bar": "rgba(184,167,230,0.40)",
+            "deco_bar_low": "rgba(123,167,225,0.30)", "deco_base": "rgba(184,167,230,0.16)",
+            "deco_rule": "rgba(143,161,179,0.30)",
+        },
     },
     "humanity_observatory": {
         "style": "paper",
@@ -59,6 +60,11 @@ THEMES = {
         "fx": {"motion": 0.30, "glitch": 0, "chroma": 0.02, "decor": 0.18,
                "density": 0.24, "texture": 0.24, "flash": False, "onTwos": False,
                "koma": 0, "hud": "off", "bgSwitch": 1, "hideNo": True, "hideTime": True},
+        "palette": {
+            "banner_fill": "rgba(41,35,35,0.94)", "banner_stroke": "rgba(255,255,255,0.22)",
+            "banner_accent": "#F2A65A", "banner_ink": "#FFF9E8", "banner_ink_stroke": "rgba(41,35,35,0.95)",
+            "caption_metric": "#F2A65A", "caption_shadow": "rgba(0,0,0,0.65)",
+        },
     },
     "yawa_archive": {
         "style": "noir",
@@ -71,6 +77,11 @@ THEMES = {
         "fx": {"motion": 0.22, "glitch": 0, "chroma": 0, "decor": 0.12,
                "density": 0.18, "texture": 0.18, "flash": False, "onTwos": False,
                "koma": 0, "hud": "off", "bgSwitch": 0.1, "hideNo": True, "hideTime": True},
+        "palette": {
+            "banner_fill": "rgba(5,15,31,0.94)", "banner_stroke": "rgba(255,255,255,0.22)",
+            "banner_accent": "#FFD36A", "banner_ink": "#FFF9E8", "banner_ink_stroke": "rgba(5,15,31,0.95)",
+            "caption_metric": "#D9A875", "caption_shadow": "rgba(0,0,0,0.65)",
+        },
     },
 }
 
@@ -79,10 +90,10 @@ SHORT_BANNER_BOUNDS = {"x": 80, "y": 232, "width": 812, "height": 116}
 SHORT_CAPTION_BOUNDS = {"x": 80, "y": 800, "width": 812, "height": 220}
 
 
-def install_short_template(page, topic: str, domain: str) -> None:
+def install_short_template(page, topic: str, domain: str, palette: dict) -> None:
     """Register JIZURA-native lyric captions and channel-specific visual accents."""
     page.evaluate(
-        """({topic,domain}) => {
+        """({topic,domain,P}) => {
             const safe = {left:64,right:910,top:220,bottom:1480};
             const banner = {x:80,y:232,w:812,h:116};
             const captionCenter = (safe.left + safe.right) / 2;
@@ -107,9 +118,9 @@ def install_short_template(page, topic: str, domain: str) -> None:
                     lines.forEach((line,index)=>{
                         const lineBox=J.mainDraw(env,{text:line,font:env.cut.params.font,size,
                             x:captionCenter,y:y+(index-(lines.length-1)/2)*size*1.12,
-                            align:'center',track:0.02,color:metric?sc.accent:sc.fg,enter:'cut',
+                            align:'center',track:0.02,color:metric?P.caption_metric:sc.fg,enter:'cut',
                             stroke:Math.max(1.5,size*0.045),strokeColor:sc.bg,
-                            shadow:{color:'rgba(0,0,0,0.65)',blur:size*0.12,dx:0,dy:size*0.035}});
+                            shadow:{color:P.caption_shadow,blur:size*0.12,dx:0,dy:size*0.035}});
                         if(!bb) bb=lineBox;
                         else if(lineBox) bb={x0:Math.min(bb.x0,lineBox.x0),y0:Math.min(bb.y0,lineBox.y0),
                             x1:Math.max(bb.x1,lineBox.x1),y1:Math.max(bb.y1,lineBox.y1)};
@@ -133,7 +144,7 @@ def install_short_template(page, topic: str, domain: str) -> None:
             const accent=domain==='humanity_observatory'?'#F2A65A':domain==='yawa_archive'?'#D9A875':'#71C5E8';
                     ctx.globalAlpha=0.34;
                     if(domain==='byosan_money') {
-                        ctx.strokeStyle='rgba(113,197,232,0.48)'; ctx.lineWidth=2;
+                        ctx.strokeStyle=P.deco_wave; ctx.lineWidth=2;
                         ctx.beginPath(); ctx.moveTo(95,725);
                         for(let i=0;i<12;i++) {
                             const x=110+i*72, wave=Math.sin(t*1.2+i*0.78)*11;
@@ -143,16 +154,16 @@ def install_short_template(page, topic: str, domain: str) -> None:
                         ctx.stroke();
                         for(let i=0;i<7;i++) {
                             const x=145+i*112, h=58+((i*37)%100);
-                            ctx.fillStyle=i%3===1?'rgba(255,211,106,0.4)':'rgba(113,197,232,0.3)';
+                            ctx.fillStyle=i%3===1?P.deco_bar:P.deco_bar_low;
                             ctx.fillRect(x,735-h,34,h);
                             ctx.fillRect(x-4,735-h-3+Math.sin(t*1.1+i)*4,42,4);
                         }
-                        ctx.strokeStyle='rgba(255,211,106,0.3)'; ctx.lineWidth=1;
+                        ctx.strokeStyle=P.deco_rule; ctx.lineWidth=1;
                         ctx.beginPath(); ctx.moveTo(90,1128); ctx.lineTo(898,1128); ctx.stroke();
                         for(let i=0;i<8;i++) {
                             const x=115+i*108, h=48+((i*29)%90);
-                            ctx.fillStyle='rgba(255,211,106,0.16)'; ctx.fillRect(x,1280-h,46,h);
-                            ctx.fillStyle='rgba(113,197,232,0.3)'; ctx.fillRect(x,1278-h+Math.sin(t*1.7+i)*5,46,4);
+                            ctx.fillStyle=P.deco_base; ctx.fillRect(x,1280-h,46,h);
+                            ctx.fillStyle=P.deco_bar_low; ctx.fillRect(x,1278-h+Math.sin(t*1.7+i)*5,46,4);
                         }
                     } else {
                         ctx.strokeStyle=accent; ctx.lineWidth=2;
@@ -172,9 +183,9 @@ def install_short_template(page, topic: str, domain: str) -> None:
                     ctx.globalAlpha=1;
                     const x=banner.x,y=banner.y,w=banner.w,h=banner.h;
                     const shimmer=0.035*Math.sin(t*1.8);
-                    ctx.fillStyle=domain==='humanity_observatory'?'rgba(41,35,35,0.94)':'rgba(5,15,31,0.94)'; ctx.beginPath(); ctx.roundRect(x,y,w,h,20); ctx.fill();
-                    ctx.strokeStyle='rgba(255,255,255,0.22)'; ctx.lineWidth=2; ctx.stroke();
-                    const bannerAccent=domain==='humanity_observatory'?'#F2A65A':'#FFD36A';
+                    ctx.fillStyle=P.banner_fill; ctx.beginPath(); ctx.roundRect(x,y,w,h,20); ctx.fill();
+                    ctx.strokeStyle=P.banner_stroke; ctx.lineWidth=2; ctx.stroke();
+                    const bannerAccent=P.banner_accent;
                     ctx.fillStyle=bannerAccent; ctx.fillRect(x,y,10,h);
                     ctx.globalAlpha=0.32+shimmer; ctx.fillStyle=bannerAccent; ctx.fillRect(x+18,y+18,5,h-36); ctx.globalAlpha=1;
                     const topicLines=String(topic).split('\\n');
@@ -183,18 +194,18 @@ def install_short_template(page, topic: str, domain: str) -> None:
                     const widest=Math.max(1,...topicLines.map(line=>ctx.measureText(line).width));
                     const topicSize=Math.min(43,790*43/widest);
                     ctx.font=`700 ${topicSize}px sans-serif`; ctx.textAlign='center'; ctx.textBaseline='middle';
-                    ctx.lineJoin='round'; ctx.lineWidth=5; ctx.strokeStyle=domain==='humanity_observatory'?'rgba(41,35,35,0.95)':'rgba(5,15,31,0.95)';
+                    ctx.lineJoin='round'; ctx.lineWidth=5; ctx.strokeStyle=P.banner_ink_stroke;
                     topicLines.forEach((line,index)=>{
                         const lineY=y+h/2+(index-(topicLines.length-1)/2)*topicSize*1.04;
                         ctx.strokeText(line,captionCenter,lineY);
-                        ctx.fillStyle='#FFF9E8'; ctx.fillText(line,captionCenter,lineY);
+                        ctx.fillStyle=P.banner_ink; ctx.fillText(line,captionCenter,lineY);
                     });
                     ctx.restore();
                 };
                 J.Renderer.prototype.__yt3NativeShortBanner=true;
             }
         }""",
-        {"topic": topic, "domain": domain},
+        {"topic": topic, "domain": domain, "P": palette},
     )
 
 
@@ -264,7 +275,7 @@ def render(source_video: Path, lrc: Path, output: Path, domain: str,
                     {"style": theme["style"], "scheme": theme["scheme"],
                      "variants": theme.get("scheme_variants", [])},
                 )
-                install_short_template(page, topic, domain)
+                install_short_template(page, topic, domain, theme["palette"])
                 import_project(page, project)
                 page.set_input_files("#audioFile", str(audio))
                 page.wait_for_function(
@@ -340,10 +351,13 @@ def render(source_video: Path, lrc: Path, output: Path, domain: str,
                         const backgrounds=cuts.map(c=>String(st.schemes[c.scheme % st.schemes.length]?.bg||'').toLowerCase());
                         const backgroundSchemeChanges=backgrounds.slice(1).filter((bg,index)=>bg!==backgrounds[index]).length;
                         const allowedHumanityBackgrounds=['#292323','#332727','#382a28','#2e2524'];
-                        if(project.style==='paper'&&(backgrounds.some(bg=>!allowedHumanityBackgrounds.includes(bg))||backgroundSchemeChanges<Math.ceil((backgrounds.length-1)*0.8)))
+                        if(domain==='humanity_observatory'&&(backgrounds.some(bg=>!allowedHumanityBackgrounds.includes(bg))||backgroundSchemeChanges<Math.ceil((backgrounds.length-1)*0.8)))
                             throw new Error(`Humanity Short requires warm charcoal background transitions without navy: ${JSON.stringify({backgrounds,backgroundSchemeChanges,schemes:st.schemes.map(s=>s.bg),fx:project.fx})}`);
+                        if(plan.hud) throw new Error('Short JIZURA plan draws the HUD, whose empty-title fallback is UNTITLED');
+                        if(project.style==='paper'&&domain==='byosan_money'&&cuts.some(c=>String(st.schemes[c.scheme % st.schemes.length]?.bg||'').toLowerCase()!=='#f7f5ef'))
+                            throw new Error('Byosan Short must keep the KAFKA SIGNAL light canvas #F7F5EF');
                         return {caption_count:cuts.length,min_phrase_seconds:Math.min(...cuts.map(c=>c.dur)),
-                            max_phrase_seconds:Math.max(...cuts.map(c=>c.dur)),topic_safe_zone:{left:64,right:910,top:220,bottom:1480},
+                            max_phrase_seconds:Math.max(...cuts.map(c=>c.dur)),hud_drawn:Boolean(plan.hud),topic_safe_zone:{left:64,right:910,top:220,bottom:1480},
                             background_scheme_changes:backgroundSchemeChanges,
                             text_bounds:{x:80,y:800,width:812,height:220},
                             banner_bounds:domain==='humanity_observatory'?null:{x:80,y:232,width:812,height:116}};
