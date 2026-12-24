@@ -265,6 +265,7 @@ export const AuditReportSchema = z.object({
 	summary: z.object({
 		total_checks: z.number(),
 		critical_failures: z.number(),
+		quality_findings: z.number(),
 		status_counts: z.record(z.string(), z.number()),
 	}),
 	checks: z.array(AuditReportCheckSchema),
