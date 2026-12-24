@@ -71,4 +71,4 @@ generated:
 
 ## 7. 公開の原則
 
-オーナー指示（2026-12-02）: 基本的に原則、公開を必ずする。成果の確認場所はYouTubeのみとする。品質と権利の条件を満たした日次MV、Shorts、コンピレーションは、ローカル準備や `PREPARED_NOT_PUBLISHED` のまま完了扱いにせず、YouTubeへ公開して読み戻し確認する。準備のみ・dry-runは明示的に opt-in された場合に限る。
+公開の権限・手順・完了条件の正本は [AGENTS.md](../../AGENTS.md) の Publication 節に置く。本書には重複して書かない。

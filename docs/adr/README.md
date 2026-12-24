@@ -28,6 +28,7 @@
 - `0045-humanity-music-video-release-gate.md`: 人類観測所の音楽動画の公開ゲート
 - `0046-irodori-tts-v5-small-mf.md`: Yawa の Irodori-TTS v5 Small-MF（INT8声質探索を含む）
 - `0047-zero-trust-artifact-attestation-and-provenance-chain.md`: Artifact attestation と provenance chain
+- `0048-comfyui-self-made-template-scope.md`: ComfyUI 自前テンプレートの範囲と担当（yt3 / kafbrand）
 - `0049-kafbrand-voice-replaces-voicevox.md`: kafbrand 声（chibi-tts-torano）が VOICEVOX を置き換える
 
 ## Rule
