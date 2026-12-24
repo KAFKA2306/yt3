@@ -285,6 +285,63 @@ describe("objective pre-publish QA gate", () => {
 		);
 	});
 
+	test("keeps format and integrity failures structural and records copy or pacing as quality", () => {
+		const kindOf = (
+			input: Pick<
+				ObjectiveQaInput,
+				"domain" | "metadata" | "contentText" | "short" | "captionLayout"
+			>,
+			metrics: ObjectiveQaMetrics,
+		) =>
+			Object.fromEntries(
+				evaluateObjectiveQaMetrics(input, metrics).map((issue) => [
+					issue.code,
+					issue.kind,
+				]),
+			);
+		// Before: each of these stopped the upload. After: only the format ones do.
+		expect(
+			kindOf(
+				{ ...baseInput, short: true },
+				{ ...baseMetrics, width: 1920, height: 1080, duration: 60 },
+			),
+		).toMatchObject({ aspect_ratio: "structural" });
+		expect(
+			kindOf(
+				{ ...baseInput, short: true, metadata: { title: "申し訳ありません" } },
+				{ ...baseMetrics, width: 1080, height: 1920, duration: 20 },
+			),
+		).toMatchObject({
+			metadata_filler: "quality",
+			short_duration_below_completion_threshold: "quality",
+		});
+		expect(
+			kindOf(
+				{ ...baseInput, short: true, metadata: { title: "q3_daily_flow" } },
+				{
+					...baseMetrics,
+					width: 1080,
+					height: 1920,
+					duration: 200,
+					canvasUtilizationRatio: 0.5,
+				},
+			),
+		).toMatchObject({
+			metadata_internal_token: "quality",
+			short_duration: "structural",
+			short_letterbox_or_low_fill: "structural",
+		});
+	});
+
+	test("reports only the structural aspect-ratio failure for a wrong frame size", () => {
+		const structuralOnly = evaluateObjectiveQaMetrics(baseInput, {
+			...baseMetrics,
+			width: 1280,
+			height: 720,
+		}).filter((issue) => issue.kind === "structural");
+		expect(structuralOnly.map((issue) => issue.code)).toEqual(["aspect_ratio"]);
+	});
+
 	test("still requires a question or counter-signal alongside concrete numbers", () => {
 		const issues = evaluateObjectiveQaMetrics(
 			{

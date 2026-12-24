@@ -299,15 +299,18 @@ export class PublishAgent extends BaseAgent {
 				throw new Error(
 					`Objective pre-publish QA does not recognize publication domain: ${state.bucket}`,
 				);
-			assertObjectiveMediaPublication({
-				videoPath,
-				domain: state.bucket as
-					| "byosan_money"
-					| "humanity_observatory"
-					| "yawa_archive",
-				metadata: state.metadata,
-				contentText: availablePublicContentText(this.store.runDir, state),
-			});
+			assertObjectiveMediaPublication(
+				{
+					videoPath,
+					domain: state.bucket as
+						| "byosan_money"
+						| "humanity_observatory"
+						| "yawa_archive",
+					metadata: state.metadata,
+					contentText: availablePublicContentText(this.store.runDir, state),
+				},
+				path.join(this.store.runDir, "audit", "objective_qa.json"),
+			);
 			transitionPublication(this.store.runDir, {
 				run_id: state.run_id,
 				artifact_sha256: artifactSha256,

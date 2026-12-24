@@ -39,13 +39,55 @@ export type ObjectiveQaMetrics = {
 	canvasUtilizationRatio?: number;
 };
 
-export type ObjectiveQaIssue = { code: string; message: string };
+/**
+ * structural: the file or its format is broken, so publishing it would be a
+ * different accident (wrong aspect ratio, impossible duration, unmeasurable
+ * media). These block the upload.
+ * quality: copy, pacing, loudness, or visual judgments. These never block;
+ * they are recorded in the audit and checked after publication.
+ */
+export type ObjectiveQaKind = "structural" | "quality";
+export type ObjectiveQaIssue = {
+	code: string;
+	message: string;
+	kind: ObjectiveQaKind;
+};
 export type ObjectiveQaAudit = {
-	status: "PASS" | "BLOCKED";
+	status: "PASS" | "PASS_WITH_FINDINGS" | "BLOCKED";
 	metrics: ObjectiveQaMetrics;
+	/** Structural failures. Non-empty only when status is BLOCKED. */
 	issues: ObjectiveQaIssue[];
+	/** Quality findings. Recorded for the post-publication check, never blocking. */
+	quality_findings: ObjectiveQaIssue[];
 	checkedAt: string;
 };
+
+const QUALITY_CODES = new Set([
+	"metadata_internal_token",
+	"metadata_filler",
+	"metadata_withheld_value",
+	"content_filler",
+	"content_withheld_value",
+	"short_duration_below_completion_threshold",
+	"full_duration",
+	"audio_too_quiet",
+	"audio_too_loud",
+	"true_peak",
+	"initial_silence",
+	"yawa_opening_silence",
+	"mid_silence",
+	"frozen_video",
+	"byosan_hook_numbers",
+	"short_safe_zone_unverified",
+	"short_safe_zone",
+]);
+
+function withKind(issue: { code: string; message: string }): ObjectiveQaIssue {
+	return {
+		...issue,
+		kind: QUALITY_CODES.has(issue.code) ? "quality" : "structural",
+	};
+}
 
 const INTERNAL_TOKEN =
 	/(?:\bq[1-4]_(?:action_boost|focus_boost|daily_flow|night_reset)\b|\b20\d{2}-\d{2}-\d{2}-slot\b|\[object Object\]|\bTODO\b|\bTBD\b|PLACEHOLDER|INSERT[_ -]HERE|\b(?:src|runs|config|artifacts)\/[\w./-]+\.(?:json|ya?ml|ts|js|mp4)\b|\b[a-z][a-z0-9]*_[a-z0-9]+(?:_[a-z0-9]+)*\b)/i;
@@ -59,7 +101,7 @@ export function evaluateObjectiveQaMetrics(
 	>,
 	metrics: ObjectiveQaMetrics,
 ): ObjectiveQaIssue[] {
-	const issues: ObjectiveQaIssue[] = [];
+	const issues: Array<{ code: string; message: string }> = [];
 	const publicText = [
 		input.metadata.title,
 		input.metadata.description ?? "",
@@ -214,7 +256,7 @@ export function evaluateObjectiveQaMetrics(
 			});
 		}
 	}
-	return issues;
+	return issues.map(withKind);
 }
 
 function run(command: string, args: string[]): string {
@@ -439,23 +481,39 @@ export function auditObjectiveMediaPublication(
 	if (!fs.existsSync(input.videoPath))
 		throw new Error(`Objective QA media is missing: ${input.videoPath}`);
 	const metrics = readMediaMetrics(input.videoPath, input.short === true);
-	const issues = evaluateObjectiveQaMetrics(input, metrics);
+	const evaluated = evaluateObjectiveQaMetrics(input, metrics);
+	const issues = evaluated.filter((issue) => issue.kind === "structural");
+	const qualityFindings = evaluated.filter((issue) => issue.kind === "quality");
 	return {
-		status: issues.length ? "BLOCKED" : "PASS",
+		status: issues.length
+			? "BLOCKED"
+			: qualityFindings.length
+				? "PASS_WITH_FINDINGS"
+				: "PASS",
 		metrics,
 		issues,
+		quality_findings: qualityFindings,
 		checkedAt: new Date().toISOString(),
 	};
 }
 
+/**
+ * Audits the media, writes the full audit (quality findings included) to
+ * `recordFile` before deciding, and throws only for structural failures.
+ */
 export function assertObjectiveMediaPublication(
 	input: ObjectiveQaInput,
-): ObjectiveQaMetrics {
+	recordFile: string,
+): ObjectiveQaAudit {
 	const audit = auditObjectiveMediaPublication(input);
-	const { metrics, issues } = audit;
-	if (issues.length)
+	fs.outputJsonSync(
+		recordFile,
+		{ ...audit, videoPath: input.videoPath, domain: input.domain },
+		{ spaces: 2 },
+	);
+	if (audit.status === "BLOCKED")
 		throw new Error(
-			`Objective pre-publish QA blocked upload: ${issues.map((issue) => `${issue.code}: ${issue.message}`).join("; ")} Metrics=${JSON.stringify(metrics)}`,
+			`Objective pre-publish QA blocked upload: ${audit.issues.map((issue) => `${issue.code}: ${issue.message}`).join("; ")} Metrics=${JSON.stringify(audit.metrics)}`,
 		);
-	return metrics;
+	return audit;
 }

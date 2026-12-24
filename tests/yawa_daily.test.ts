@@ -13,9 +13,9 @@ import {
 	sanitizeSpokenText,
 	shouldGenerateYawaImages,
 	validateDraft,
-	validateYawaOpeningHook,
 	validateYawaTitleIntegrity,
 	yawaAudit,
+	yawaOpeningHookFindings,
 } from "../src/domain/yawa_daily.js";
 
 const config = loadYawaConfig(process.cwd());
@@ -261,7 +261,7 @@ describe("Yawa fixed cast and thumbnail defaults", () => {
 	});
 
 	test("requires an immediate situation or mystery instead of a greeting", () => {
-		expect(validateYawaOpeningHook(draft())).toEqual([]);
+		expect(yawaOpeningHookFindings(draft())).toEqual([]);
 		const concreteMystery = draft({
 			performances: [
 				{
@@ -271,17 +271,38 @@ describe("Yawa fixed cast and thumbnail defaults", () => {
 				{ voice_id: "worker", text: "さっき鍵をかけたはずなのに。" },
 			],
 		});
-		expect(validateYawaOpeningHook(concreteMystery)).toEqual([]);
+		expect(yawaOpeningHookFindings(concreteMystery)).toEqual([]);
 		const greeting = draft({
 			performances: [
 				{ voice_id: "worker", text: "こんばんは、お疲れさま。" },
 				{ voice_id: "worker", text: "テーブルに湯気が立っているよ。" },
 			],
 		});
-		expect(validateYawaOpeningHook(greeting)).toEqual([
+		expect(yawaOpeningHookFindings(greeting)).toEqual([
 			"opening hook starts with a greeting instead of the situation",
 			"opening hook lacks an immediate situation or mystery in its first two performances",
 		]);
+	});
+
+	test("records a weak opening as a quality finding without rejecting the draft", () => {
+		const greeting = draft({
+			performances: [
+				{ voice_id: "worker", text: "こんばんは、お疲れさま。" },
+				{ voice_id: "worker", text: "テーブルに湯気が立っているよ。" },
+			],
+		});
+		expect(validateDraft(greeting, config, tools)).toEqual([]);
+		expect(yawaOpeningHookFindings(greeting)).toHaveLength(2);
+	});
+
+	test("still rejects a draft with no first spoken performance as structural", () => {
+		const empty = draft({
+			performances: [{ voice_id: "worker", text: "   " }],
+		});
+		expect(validateDraft(empty, config, tools)).toEqual([
+			"draft has no first spoken performance",
+		]);
+		expect(yawaOpeningHookFindings(empty)).toEqual([]);
 	});
 
 	test("repairs only the first two performance texts and acting", () => {
@@ -310,7 +331,7 @@ describe("Yawa fixed cast and thumbnail defaults", () => {
 			voice_id: "worker",
 			acting: "quiet surprise",
 		});
-		expect(validateYawaOpeningHook(repaired)).toEqual([]);
+		expect(yawaOpeningHookFindings(repaired)).toEqual([]);
 		expect(() => replaceYawaOpeningPerformances(original, [])).toThrow(
 			"exactly two",
 		);

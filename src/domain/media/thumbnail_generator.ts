@@ -82,11 +82,17 @@ export class ThumbnailGenerator {
 			// Best-effort write
 		}
 
-		if (!validation.passed) {
-			throw new Error(`Asset quality rejection: ${validation.reason}`);
+		// Only the pixel format (and a missing or empty file) stops the thumbnail.
+		// Sharpness, contrast, and text-layout findings stay in iqa_report.json.
+		if (!validation.metrics.isResolutionCorrect) {
+			throw new Error(`Asset format rejection: ${validation.reason}`);
 		}
-
-		AgentLogger.info(this.agentName, "RUN", "IQA_PASSED", "Thumbnail verified");
+		AgentLogger.info(
+			this.agentName,
+			"RUN",
+			validation.passed ? "IQA_PASSED" : "IQA_FINDINGS_RECORDED",
+			validation.reason ?? "Thumbnail verified",
+		);
 
 		return outputPath;
 	}
