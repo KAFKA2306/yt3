@@ -34,8 +34,8 @@
 		"background_alt": "#F7F5EF",
 		"surface": "#FFFFFF",
 		"surface_strong": "#FFFFFF",
-		"brand_blue": "#7BA7E1",
-		"brand_accent": "#7BA7E1",
+		"brand_blue": "#A8DDF4",
+		"brand_accent": "#A8DDF4",
 		"text_primary": "#17233F",
 		"text_secondary": "#17233F",
 		"text_muted": "#8FA1B3",
@@ -300,7 +300,7 @@
 			"fill": "#17233F",
 			"outer_stroke": "#FFFFFF",
 			"outer_stroke_width": 16,
-			"inner_stroke": "#7BA7E1",
+			"inner_stroke": "#A8DDF4",
 			"inner_stroke_width": 6
 		},
 		"subtitle": {
@@ -309,7 +309,7 @@
 			"width": 760,
 			"font_size": 48,
 			"font_weight": 700,
-			"color": "#7BA7E1",
+			"color": "#A8DDF4",
 			"max_lines": 1
 		},
 		"character_zone": {
