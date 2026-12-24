@@ -33,4 +33,12 @@ describe("KAFKA SIGNAL Design System is the standard", () => {
 			expect(design.colors.warning).toBe(SIGNAL.warning);
 		}
 	});
+
+	test("text uses the ink foreground, never the primary fill", () => {
+		for (const design of [getKafkaVisualSystem(), getByosanVisualSystem()]) {
+			expect(design.thumbnail.subtitle.color).toBe(design.colors.text_primary);
+			expect(design.landscape.subtitle.color).toBe(design.colors.text_primary);
+			expect(design.colors.text_primary).not.toBe(SIGNAL.primary);
+		}
+	});
 });
