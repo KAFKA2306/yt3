@@ -59,9 +59,14 @@ audit:
 metadata:
   title_suffix: " | 雨晴はうの人類観測所"
   tags: [雨晴はうの人類観測所, オリジナル曲, AI音楽, リリックビデオ]
-  description: "{title}\n\n{concept}\n{story}\n登場人物: {characters}\n\n{lyrics}\n\n{ai_disclosure}\n{credit}"
+  description: "{title}\n\n{story}\n{concept}\n登場人物: {characters}\n\n{lyrics}\n\n{ai_disclosure}\n{credit}"
   credit: "Music: YuE2-3B (m-a-p) #YuE2 / Video: JIZURA (852wa, MIT) lyric motion"
   ai_disclosure: この曲の音楽、歌詞、映像、サムネイルはAIで生成しています。
+generation:
+  tempo_bpm:
+    min: 120
+    max: 160
+  groove: 四つ打ち・ユーロビート／レイヴ寄りの推進力（曲ごとにジャンルと速さを選ぶ）
 rights_declaration: 個人の立場の運営者として、歌詞は当該 run で新規に生成し、第三者の歌詞と音源を使っていない。
 story_contract:
   observation_scope:
@@ -72,6 +77,7 @@ story_contract:
     - 見過ごされそうな音・物・仕草の観察
     - 細部が示す矛盾や人間の真実を一文にしたmessage
     - 初期状態から摩擦・転換を経て、選択と結末へ進む物語
+    - 意外さは曲ごとに一箇所だけ置き、その場所（冒頭・サビ前・ブリッジなど）を決める
   ending_range:
     - ほろ苦い余韻
     - 未解決の問い
@@ -93,16 +99,16 @@ use_case_playlists:
   q1_action_boost:
     title: "家事・運動・ドライブで動き出す | 雨晴はうの人類観測所"
     description: "家事や運動、ドライブを始めたいときに。勢いのあるリズムと印象的なフックで、体を動かすきっかけになるオリジナル曲を集めています。"
-    sound_hint: "A clear forward pulse, lively energy, and a memorable hook that makes movement feel inviting; choose tempo and genre for the song, not a fixed BPM range."
+    sound_hint: "A clear forward pulse, lively four-on-the-floor energy, and a memorable hook that makes movement feel inviting; tempo within 120-160 BPM."
   q2_focus_boost:
     title: "作業・勉強に集中して続ける | 雨晴はうの人類観測所"
     description: "作業や勉強に気持ちを切り替えたいときに。一定のグルーヴや推進力が、ひとつのことを続ける時間に寄り添うオリジナル曲を集めています。"
-    sound_hint: "A steady groove and clear forward motion suited to returning attention to one task; judge the finished song's vocal and arrangement fit, not BPM alone."
+    sound_hint: "A steady four-on-the-floor groove and clear forward motion suited to returning attention to one task; tempo within 120-160 BPM."
   q3_daily_flow:
     title: "支度・散歩・移動のペースに乗る | 雨晴はうの人類観測所"
     description: "朝の支度や散歩、通勤通学など、いつもの時間を自分のペースで過ごしたいときに。軽やかに流れるオリジナル曲を集めています。"
-    sound_hint: "An easy, buoyant groove for everyday movement; prefer a natural fit with the scene over a fixed tempo or genre."
+    sound_hint: "An easy, buoyant groove for everyday movement; tempo within 120-160 BPM, with the song's own genre fitting the scene."
   q4_night_reset:
     title: "夜と休憩に聴く、癒やしの音楽 | 雨晴はうの人類観測所"
     description: "眠る前やひと息つきたい時間に。歌と音の余韻に身をあずけて、今日の自分を責めずに休めるオリジナル曲を集めています。"
-    sound_hint: "Room for reflection and emotional release through tone, space, and phrasing; tempo and genre follow each song's own concept."
+    sound_hint: "Room for reflection and emotional release through tone, space, and phrasing; tempo at the low end of 120-160 BPM."
