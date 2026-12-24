@@ -2,10 +2,7 @@ import path from "node:path";
 import fs from "fs-extra";
 import type { AssetStore } from "../../io/core.js";
 import { IqaValidator } from "../../io/utils/iqa_validator.js";
-import {
-	TtsOrchestrator,
-	type TtsVoiceControls,
-} from "../../io/utils/tts_orchestrator.js";
+import { KafbrandVoice } from "../../io/utils/kafbrand_voice.js";
 import { compileEpisode } from "../../scripts/compile_episode.js";
 import { renderEpisode } from "../../scripts/render_episode.js";
 import { LayoutEngine } from "../layout/engine.js";
@@ -36,15 +33,12 @@ export interface EpisodeTtsRequest {
 	dialogueId: string;
 	text: string;
 	speaker: string;
-	speakerId: number;
 	language: string;
 	attempt: number;
-	voice?: TtsVoiceControls;
 }
 
 export interface EpisodeTtsEngine {
 	synthesize(request: EpisodeTtsRequest): Promise<Buffer>;
-	withEngine?<T>(operation: () => Promise<T>): Promise<T>;
 }
 
 export interface EpisodeAsrRequest {
@@ -277,25 +271,20 @@ export function buildCanonicalEpisode(input: {
 	return episode;
 }
 
-class VoicevoxEpisodeTtsEngine implements EpisodeTtsEngine {
-	private readonly orchestrator: TtsOrchestrator;
+class KafbrandEpisodeTtsEngine implements EpisodeTtsEngine {
+	private readonly voice: KafbrandVoice;
+	private readonly seed: number;
 	constructor(store: AssetStore) {
-		this.orchestrator = new TtsOrchestrator({
-			ttsUrl: store.cfg.providers.tts.voicevox.url,
-			speakers: store.cfg.providers.tts.voicevox.speakers,
-			timeout: { query: 30_000, synthesis: 60_000 },
-		});
+		const config = store.cfg.providers.tts.kafbrand_voice;
+		this.voice = new KafbrandVoice(config);
+		this.seed = config.seed;
 	}
-	async synthesize(request: EpisodeTtsRequest): Promise<Buffer> {
-		const result = await this.orchestrator.synthesize({
+	// 再試行ごとに seed をずらし、同じ文でも別テイクを得る。
+	synthesize(request: EpisodeTtsRequest): Promise<Buffer> {
+		return this.voice.synthesize({
 			text: sanitizeTextForTts(request.text),
-			speakerId: request.speakerId,
-			voice: request.voice,
+			seed: this.seed + request.attempt,
 		});
-		return result.audio;
-	}
-	withEngine<T>(operation: () => Promise<T>): Promise<T> {
-		return this.orchestrator.withEngine(operation);
 	}
 }
 
@@ -366,7 +355,7 @@ export function createCanonicalProductionDependencies(
 	store: AssetStore,
 ): CanonicalProductionDependencies {
 	return {
-		tts: new VoicevoxEpisodeTtsEngine(store),
+		tts: new KafbrandEpisodeTtsEngine(store),
 		asr: new FasterWhisperEpisodeAsrEngine(),
 		thumbnail: new CanonicalThumbnailEngine(store),
 	};
@@ -376,34 +365,17 @@ function dialogueList(episode: Episode) {
 	return episode.sections.flatMap((section) => section.dialogue);
 }
 
-function repairVoice(attempt: number): TtsVoiceControls | undefined {
-	if (attempt === 0) return undefined;
-	return {
-		speedScale: 0.94,
-		intonationScale: 1.05,
-		prePhonemeLength: 0.12,
-		postPhonemeLength: 0.12,
-	};
-}
-
 async function synthesizeAndVerify(
 	episode: Episode,
 	episodeDir: string,
-	store: AssetStore,
 	dependencies: CanonicalProductionDependencies,
 	options: { threshold: number; repairLimit: number; locale: string },
 ): Promise<{ audioPaths: string[]; reportPath: string }> {
-	const speakers = store.cfg.providers.tts.voicevox.speakers;
 	const ttsRecords: Array<Record<string, unknown>> = [];
 	const asrRecords: DialogueAsrRecord[] = [];
 	const audioPaths: string[] = [];
 	const synthesizeAll = async (): Promise<void> => {
 		for (const dialogue of dialogueList(episode)) {
-			const speakerId = speakers[dialogue.speaker];
-			if (speakerId === undefined)
-				throw new Error(
-					`canonical TTS speaker is not configured: ${dialogue.speaker}`,
-				);
 			const audioPath = path.resolve(episodeDir, dialogue.audio.path);
 			await fs.ensureDir(path.dirname(audioPath));
 			let transcript = "";
@@ -412,16 +384,13 @@ async function synthesizeAndVerify(
 			let finalAttempt = 0;
 			for (let attempt = 0; attempt <= options.repairLimit; attempt++) {
 				finalAttempt = attempt;
-				const voice = repairVoice(attempt);
 				const generationStartedAt = performance.now();
 				const audio = await dependencies.tts.synthesize({
 					dialogueId: dialogue.id,
 					text: dialogue.text,
 					speaker: dialogue.speaker,
-					speakerId,
 					language: options.locale,
 					attempt,
-					voice,
 				});
 				const generationSeconds = elapsedGenerationSeconds(
 					generationStartedAt,
@@ -431,11 +400,9 @@ async function synthesizeAndVerify(
 				ttsRecords.push({
 					dialogue_id: dialogue.id,
 					speaker: dialogue.speaker,
-					speaker_id: speakerId,
 					language: options.locale,
 					attempt,
 					generation_seconds: generationSeconds,
-					voice: voice ?? {},
 					audio_path: audioPath,
 				});
 				const asrDir = path.join(
@@ -474,11 +441,7 @@ async function synthesizeAndVerify(
 			audioPaths.push(audioPath);
 		}
 	};
-	if (dependencies.tts.withEngine) {
-		await dependencies.tts.withEngine(synthesizeAll);
-	} else {
-		await synthesizeAll();
-	}
+	await synthesizeAll();
 	const ttsManifestPath = path.join(
 		episodeDir,
 		`tts-manifest-${options.locale}.json`,
@@ -608,7 +571,6 @@ export async function runCanonicalEpisodeProduction(
 	const jaSpeech = await synthesizeAndVerify(
 		episode,
 		episodeDir,
-		store,
 		dependencies,
 		{
 			threshold,
@@ -670,7 +632,7 @@ export async function runCanonicalEpisodeProduction(
 			assertEnglishLocale(extractTranslatableStrings(localized));
 		const localeEpisodePath = path.join(episodeDir, `episode.${locale}.json`);
 		await writeCanonicalEpisode(localeEpisodePath, localized);
-		await synthesizeAndVerify(localized, episodeDir, store, dependencies, {
+		await synthesizeAndVerify(localized, episodeDir, dependencies, {
 			threshold,
 			repairLimit,
 			locale,
