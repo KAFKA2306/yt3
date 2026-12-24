@@ -388,7 +388,7 @@ function failureStage(message: string): ByosanFailureStage {
 	if (/DUPLICATE_PUBLISH|PUBLISH_|publish_youtube/i.test(message))
 		return "PUBLISH";
 	if (
-		/produce_byosan_feature|VOICEVOX|TTS|audio|ffmpeg|motion|zoompan|subtitle/i.test(
+		/produce_byosan_feature|TTS|audio|ffmpeg|motion|zoompan|subtitle/i.test(
 			message,
 		)
 	) {
