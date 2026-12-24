@@ -589,59 +589,86 @@ function sha256(file: string): Promise<string> {
 	});
 }
 
+/** A standalone Short is cut from its own run's audio and captions. The
+ * caller must verify the linked full episode; this source only supplies media
+ * and the editorial title and hook. */
+export type StandaloneShortSource = {
+	sourceVideo: string;
+	title: string;
+	hook: string;
+};
+
 export async function generateVerticalShort(input: {
 	runId: string;
 	runDir: string;
 	mainVideoId: string;
 	outputDir?: string;
+	standalone?: StandaloneShortSource;
 }): Promise<{
 	videoPath: string;
 	metadata: ReturnType<typeof buildShortMetadata>;
 	artifactSha256: string;
 	durationSeconds: number;
 }> {
-	const runState = record(path.join(input.runDir, "state.json"));
-	const publishState = record(path.join(input.runDir, "publish/state.json"));
-	const receipt = record(path.join(input.runDir, "publish/receipt.json"));
-	const youtube = (receipt.youtube as JsonRecord | undefined) ?? {};
-	if (
-		publishState.phase !== "VERIFIED" ||
-		publishState.observed_visibility !== "public"
-	) {
-		throw new Error(
-			"Short generation requires a canonically verified public full episode",
-		);
+	const standalone = input.standalone;
+	let sourceVideo: string;
+	let title: string;
+	let hook: string;
+	let metadataTags: string[] = [];
+	if (standalone) {
+		if (!fs.existsSync(standalone.sourceVideo))
+			throw new Error(
+				`Standalone Short source video does not exist: ${standalone.sourceVideo}`,
+			);
+		sourceVideo = standalone.sourceVideo;
+		title = standalone.title;
+		hook = standalone.hook;
+	} else {
+		const runState = record(path.join(input.runDir, "state.json"));
+		const publishState = record(path.join(input.runDir, "publish/state.json"));
+		const receipt = record(path.join(input.runDir, "publish/receipt.json"));
+		const youtube = (receipt.youtube as JsonRecord | undefined) ?? {};
+		if (
+			publishState.phase !== "VERIFIED" ||
+			publishState.observed_visibility !== "public"
+		) {
+			throw new Error(
+				"Short generation requires a canonically verified public full episode",
+			);
+		}
+		if (text(youtube.video_id) !== input.mainVideoId) {
+			throw new Error(
+				"Short generation full episode ID does not match its verified receipt",
+			);
+		}
+		const candidate =
+			text(runState.publish_video_path) ??
+			text(runState.video_path) ??
+			"video/video.mp4";
+		if (!candidate)
+			throw new Error(`Full episode video path is missing for ${input.runId}`);
+		sourceVideo = path.isAbsolute(candidate)
+			? candidate
+			: path.join(input.runDir, candidate);
+		if (!fs.existsSync(sourceVideo))
+			throw new Error(`Full episode video does not exist: ${sourceVideo}`);
+		const metadata = (runState.metadata as JsonRecord | undefined) ?? {};
+		const episodeTitle = text(metadata.title);
+		if (!episodeTitle)
+			throw new Error(`Full episode title is missing for ${input.runId}`);
+		title = episodeTitle;
+		hook = shortCaptionHook(input.runDir, title);
+		metadataTags = Array.isArray(metadata.tags)
+			? metadata.tags.filter((tag): tag is string => typeof tag === "string")
+			: [];
 	}
-	if (text(youtube.video_id) !== input.mainVideoId) {
-		throw new Error(
-			"Short generation full episode ID does not match its verified receipt",
-		);
-	}
-	const candidate =
-		text(runState.publish_video_path) ??
-		text(runState.video_path) ??
-		"video/video.mp4";
-	if (!candidate)
-		throw new Error(`Full episode video path is missing for ${input.runId}`);
-	const sourceVideo = path.isAbsolute(candidate)
-		? candidate
-		: path.join(input.runDir, candidate);
-	if (!fs.existsSync(sourceVideo))
-		throw new Error(`Full episode video does not exist: ${sourceVideo}`);
-	const metadata = (runState.metadata as JsonRecord | undefined) ?? {};
-	const title = text(metadata.title);
-	if (!title)
-		throw new Error(`Full episode title is missing for ${input.runId}`);
-	const hook = shortCaptionHook(input.runDir, title);
 	const hookLayout = layoutShortHook(hook);
 	const topic = hook;
 	const shortMetadata = buildShortMetadata({
 		title,
 		hook,
 		fullVideoId: input.mainVideoId,
-		tags: Array.isArray(metadata.tags)
-			? metadata.tags.filter((tag): tag is string => typeof tag === "string")
-			: [],
+		tags: metadataTags,
 	});
 	const outputDir = input.outputDir ?? path.join(input.runDir, "shorts/native");
 	fs.ensureDirSync(outputDir);
@@ -713,7 +740,9 @@ export async function generateVerticalShort(input: {
 		}));
 	fs.writeJsonSync(path.join(outputDir, "captions.json"), cues, { spaces: 2 });
 	const byosanPanel =
-		domain === "byosan_money" ? byosanOpeningPanel(input.runDir) : null;
+		domain === "byosan_money" && !standalone
+			? byosanOpeningPanel(input.runDir)
+			: null;
 	const shortDate =
 		input.runId
 			.match(/20\d{2}-(\d{2})-(\d{2})/)
@@ -724,13 +753,17 @@ export async function generateVerticalShort(input: {
 		: shortBannerTopic(title, topic);
 	const artist = byosanPanel
 		? `${byosanPanel.leftValue} → ${byosanPanel.rightValue}`
-		: domain === "humanity_observatory"
-			? "雨晴はう"
-			: "夜話アーカイブ";
-	const openingCues = splitJapaneseCaption(hook);
+		: domain === "byosan_money"
+			? "秒算マネー"
+			: domain === "humanity_observatory"
+				? "雨晴はう"
+				: "夜話アーカイブ";
+	// A standalone Short has no intro cards: its captions follow the audio
+	// from 0 s, so the caption timeline must not be shifted.
+	const openingCues = standalone ? [] : splitJapaneseCaption(hook);
 	const openingEnd = 0.1 + openingCues.length * 1.2;
 	const intro: TimedCaption[] =
-		domain === "humanity_observatory"
+		domain === "humanity_observatory" || standalone
 			? []
 			: byosanPanel
 				? [
@@ -760,11 +793,9 @@ export async function generateVerticalShort(input: {
 						end: 0.1 + (index + 1) * 1.2,
 						text,
 					}));
-	const captionOffset = shortCaptionOffset(
-		domain,
-		Boolean(byosanPanel),
-		openingEnd,
-	);
+	const captionOffset = standalone
+		? 0
+		: shortCaptionOffset(domain, Boolean(byosanPanel), openingEnd);
 	const captionRows = [
 		...intro,
 		...cues.map((cue) => ({
