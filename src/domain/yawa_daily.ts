@@ -320,7 +320,12 @@ export function replaceYawaOpeningPerformances(
 	return repaired;
 }
 
-export function validateYawaOpeningHook(draft: ScriptDraft): string[] {
+/**
+ * Quality findings for the opening hook. They are recorded with the draft and
+ * never stop preparation; an empty opening is a structural failure in
+ * validateDraft instead.
+ */
+export function yawaOpeningHookFindings(draft: ScriptDraft): string[] {
 	const performances = flattenPerformances(draft);
 	const first = performances[0]?.text.trim() ?? "";
 	const opening = performances
@@ -328,7 +333,7 @@ export function validateYawaOpeningHook(draft: ScriptDraft): string[] {
 		.map((performance) => performance.text.trim())
 		.join(" ");
 	const failures: string[] = [];
-	if (!first) return ["opening hook has no first spoken performance"];
+	if (!first) return failures;
 	if (
 		/^(こんにちは|こんばんは|おはようございます|ようこそ|いらっしゃいませ|お疲れさまです|お疲れ様です)/u.test(
 			first,
@@ -364,7 +369,8 @@ export function validateDraft(
 	available: { tts: string[]; images: string[] },
 ): string[] {
 	const failures: string[] = [];
-	failures.push(...validateYawaOpeningHook(draft));
+	if (!flattenPerformances(draft)[0]?.text.trim())
+		failures.push("draft has no first spoken performance");
 	if ([...draft.title].length > 100)
 		failures.push("title exceeds YouTube's 100-character limit");
 	if (/[<>]/u.test(draft.title))

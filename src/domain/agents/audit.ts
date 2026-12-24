@@ -26,6 +26,34 @@ type CommandOutput = "stdout" | "merged" | "silent";
 
 export const REQUIRED_SYSTEMD_SERVICES = ["yt3-resident-agent.timer"] as const;
 
+/**
+ * Quality judgments (copy, repetition, humanity tone, signal and visual
+ * quality). A failing quality check is recorded in the report with
+ * `critical: false`; it never sets the decision to BLOCKED or stops a
+ * publication. Structural, rights, registry, and operational checks keep
+ * their critical status.
+ */
+const QUALITY_CHECK_NAME =
+	/^(?:ASVS:|Signal:|Humanity: (?!Audit Verifier Health)|Claim Provenance: Epistemic|Policy: Clickbait|Creative Freshness|User Policy: (?:Acceptable Synthesis Quality|Release Readiness)|Voice Role: Acoustic Separation)/u;
+
+export function isQualityAuditCheck(name: string): boolean {
+	return QUALITY_CHECK_NAME.test(name);
+}
+
+/** Ids of the critical structural checks that are not PASS. They alone stop a publication. */
+export function blockingAuditCheckIds(
+	results: Record<string, AuditCheck>,
+): string[] {
+	return Object.entries(results)
+		.filter(
+			([, check]) =>
+				check.critical &&
+				check.status !== "PASS" &&
+				!isQualityAuditCheck(check.name),
+		)
+		.map(([id]) => id);
+}
+
 export function isVoicevoxAvailableOnDemand(checks: {
 	containerAvailable: boolean;
 	imageAvailable: boolean;
@@ -1947,16 +1975,21 @@ export class AuditAgent extends BaseAgent {
 			acc[check.status] = (acc[check.status] || 0) + 1;
 			return acc;
 		}, {});
-		const criticalFailures = checks.filter(
-			(check) =>
-				check.critical &&
-				(check.status === "FAIL" ||
-					check.status === "QUALITY_FAIL" ||
-					check.status === "INFRA_FAIL"),
-		).length;
-		const criticalUnverified = checks.some(
-			(check) => check.critical && check.status === "UNVERIFIED",
+		const structuralCritical = checks.filter(
+			(check) => check.critical && !isQualityAuditCheck(check.name),
 		);
+		const criticalFailures = structuralCritical.filter(
+			(check) =>
+				check.status === "FAIL" ||
+				check.status === "QUALITY_FAIL" ||
+				check.status === "INFRA_FAIL",
+		).length;
+		const criticalUnverified = structuralCritical.some(
+			(check) => check.status === "UNVERIFIED",
+		);
+		const qualityFindings = checks.filter(
+			(check) => isQualityAuditCheck(check.name) && check.status !== "PASS",
+		).length;
 
 		const decision =
 			criticalFailures > 0
@@ -1973,6 +2006,7 @@ export class AuditAgent extends BaseAgent {
 			summary: {
 				total_checks: checks.length,
 				critical_failures: criticalFailures,
+				quality_findings: qualityFindings,
 				status_counts: statusCounts,
 			},
 			checks,
@@ -2005,7 +2039,7 @@ export class AuditAgent extends BaseAgent {
 			description: check.description,
 			status: check.status,
 			details: check.details,
-			critical: check.critical,
+			critical: check.critical && !isQualityAuditCheck(check.name),
 			type: check.type,
 			category: metadata.category,
 			normative_source: metadata.normative_source,

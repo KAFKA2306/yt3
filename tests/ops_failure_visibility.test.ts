@@ -10,7 +10,8 @@ describe("YouTube publication and operational failure visibility", () => {
 	test("PublishAgent retains objective QA, verified state, and receipt output without notification code", () => {
 		const publish = read("src/domain/agents/publish.ts");
 		expect(publish).not.toMatch(/discord|webhook/i);
-		expect(publish).toContain("assertObjectiveMediaPublication({");
+		expect(publish).toContain("assertObjectiveMediaPublication(");
+		expect(publish).toContain('"objective_qa.json"');
 		expect(publish).toContain('phase: "VERIFIED"');
 		expect(publish).toContain('"receipt.json"');
 		expect(publish).toContain("fs.writeJsonSync(");

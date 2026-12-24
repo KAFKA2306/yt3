@@ -80,17 +80,23 @@ function assertShortObjectiveQa(
 		};
 		layout_contract?: { text_layout_verified?: boolean };
 	};
-	assertObjectiveMediaPublication({
-		videoPath: generated.videoPath,
-		domain: domain as "byosan_money" | "humanity_observatory" | "yawa_archive",
-		metadata: generated.metadata,
-		contentText: generation.caption_layout?.lines?.join("\n"),
-		short: true,
-		captionLayout: {
-			...generation.caption_layout,
-			layout_contract: generation.layout_contract,
+	assertObjectiveMediaPublication(
+		{
+			videoPath: generated.videoPath,
+			domain: domain as
+				| "byosan_money"
+				| "humanity_observatory"
+				| "yawa_archive",
+			metadata: generated.metadata,
+			contentText: generation.caption_layout?.lines?.join("\n"),
+			short: true,
+			captionLayout: {
+				...generation.caption_layout,
+				layout_contract: generation.layout_contract,
+			},
 		},
-	});
+		path.join(path.dirname(generated.videoPath), "objective_qa.json"),
+	);
 }
 
 function writeState(file: string, value: object): void {
