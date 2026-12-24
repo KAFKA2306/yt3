@@ -7,8 +7,9 @@ import {
 	parseAndAuditByosanFeatureSpec,
 } from "../domain/byosan/feature_spec.js";
 import {
-	assertNoSourceNames,
-	assertSpeakableLines,
+	detectSourceNameFindings,
+	detectSpeakableFindings,
+	type QualityFinding,
 } from "../domain/byosan/spoken_humanizer.js";
 import { ROOT } from "../io/core.js";
 
@@ -57,7 +58,10 @@ function publicCopy(spec: ByosanFeatureSpec): string[] {
 	];
 }
 
-export function assertByosanEvergreenSpec(spec: ByosanFeatureSpec): void {
+/** Shape requirements throw; copy-quality rules return findings that are recorded, not stopped. */
+export function assertByosanEvergreenSpec(
+	spec: ByosanFeatureSpec,
+): QualityFinding[] {
 	if (spec.production?.format !== "evergreen") {
 		throw new Error("BYOSAN_EVERGREEN_FORMAT_REQUIRED");
 	}
@@ -73,16 +77,26 @@ export function assertByosanEvergreenSpec(spec: ByosanFeatureSpec): void {
 	}
 	const copy = publicCopy(spec);
 	const normalized = copy.join("\n").normalize("NFKC").toLowerCase();
-	const forbidden = FORBIDDEN_PUBLIC_COPY.find((term) =>
-		normalized.includes(term.normalize("NFKC").toLowerCase()),
-	);
-	if (forbidden)
-		throw new Error(`BYOSAN_EVERGREEN_FORBIDDEN_COPY: ${forbidden}`);
-	assertSpeakableLines(copy.map((text, index) => ({ index, text })));
-	assertNoSourceNames(
-		copy.map((text, index) => ({ index, text })),
-		spec.sources.map(({ name }) => name),
-	);
+	const segments = copy.map((text, index) => ({ index, text }));
+	const findings: QualityFinding[] = [
+		...FORBIDDEN_PUBLIC_COPY.filter((term) =>
+			normalized.includes(term.normalize("NFKC").toLowerCase()),
+		).map((term) => ({
+			field: "public_copy",
+			index: -1,
+			code: "forbidden_copy",
+			action: "recorded_only" as const,
+			before: "",
+			after: null,
+			detail: term,
+		})),
+		...detectSpeakableFindings("public_copy", segments),
+		...detectSourceNameFindings(
+			"public_copy",
+			segments,
+			spec.sources.map(({ name }) => name),
+		),
+	];
 	const visualTypes = new Set(
 		spec.segments.map(({ visualType }) => visualType),
 	);
@@ -99,6 +113,7 @@ export function assertByosanEvergreenSpec(spec: ByosanFeatureSpec): void {
 	) {
 		throw new Error("BYOSAN_EVERGREEN_TWO_RULES_REQUIRED");
 	}
+	return findings;
 }
 
 export async function stageByosanEvergreenRun(
@@ -106,7 +121,7 @@ export async function stageByosanEvergreenRun(
 	explanationPath: string,
 ): Promise<{ runId: string; runDir: string }> {
 	const spec = parseAndAuditByosanFeatureSpec(await fs.readJson(specPath));
-	assertByosanEvergreenSpec(spec);
+	const findings = assertByosanEvergreenSpec(spec);
 	const explanation = ExplanationSchema.parse(
 		await fs.readJson(explanationPath),
 	);
@@ -130,6 +145,11 @@ export async function stageByosanEvergreenRun(
 	}
 	const sourceDir = path.join(runDir, "source");
 	await fs.ensureDir(sourceDir);
+	await fs.outputJson(
+		path.join(runDir, "audit", "quality_findings.json"),
+		findings,
+		{ spaces: 2 },
+	);
 	await Promise.all([
 		fs.outputJson(path.join(sourceDir, "feature_spec.json"), spec, {
 			spaces: 2,

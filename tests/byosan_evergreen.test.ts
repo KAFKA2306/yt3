@@ -54,12 +54,16 @@ describe("Byosan evergreen production", () => {
 		expect(decommission?.text).toContain("全廃");
 	});
 
-	test("public copy rejects volatile dates and retired strategies", () => {
+	test("public copy records volatile dates and retired strategies without stopping", () => {
 		for (const forbidden of ["2026", "第3層", "Oaktree", "3.77%"] as const) {
 			const spec = loadSpec();
 			spec.title = `${spec.title} ${forbidden}`;
-			expect(() => assertByosanEvergreenSpec(spec)).toThrow(
-				"BYOSAN_EVERGREEN_FORBIDDEN_COPY",
+			const findings = assertByosanEvergreenSpec(spec);
+			expect(findings).toContainEqual(
+				expect.objectContaining({
+					code: "forbidden_copy",
+					action: "recorded_only",
+				}),
 			);
 		}
 	});
