@@ -8,8 +8,8 @@ import {
 	RunStage,
 } from "../../io/core.js";
 import { IqaValidator } from "../../io/utils/iqa_validator.js";
+import { KafbrandVoice } from "../../io/utils/kafbrand_voice.js";
 import { AgentLogger } from "../../io/utils/logger.js";
-import { TtsOrchestrator } from "../../io/utils/tts_orchestrator.js";
 import { LayoutEngine } from "../layout/engine.js";
 import {
 	buildConcatArgs,
@@ -23,9 +23,6 @@ import { VideoComposer } from "../media/video_composer.js";
 interface AudioChunkManifest {
 	index: number;
 	script_speaker: string;
-	tts_requested_voice_id: number;
-	resolved_voice_id: number;
-	no_fallback_used: boolean;
 	output_path: string;
 	text_preview: string;
 }
@@ -38,21 +35,16 @@ export interface MediaResult {
 }
 
 export class VisualDirector extends BaseAgent {
-	private ttsOrchestrator: TtsOrchestrator;
+	private voice: KafbrandVoice;
 	private videoComposer: VideoComposer;
 	private thumbnailGenerator: ThumbnailGenerator;
 	private layout: LayoutEngine;
 	private validator: IqaValidator;
-	private speakers: Record<string, number>;
 
 	constructor(store: AssetStore) {
 		super(store, RunStage.MEDIA);
 		const cfg = store.cfg;
-		this.ttsOrchestrator = new TtsOrchestrator({
-			ttsUrl: cfg.providers.tts.voicevox.url,
-			speakers: cfg.providers.tts.voicevox.speakers,
-			timeout: { query: 30000, synthesis: 60000 },
-		});
+		this.voice = new KafbrandVoice(cfg.providers.tts.kafbrand_voice);
 		this.layout = new LayoutEngine(cfg);
 		this.validator = new IqaValidator(cfg);
 		this.videoComposer = new VideoComposer({
@@ -71,7 +63,6 @@ export class VisualDirector extends BaseAgent {
 			mcpServers: cfg.mcp?.servers,
 			agentName: this.name,
 		});
-		this.speakers = cfg.providers.tts.voicevox.speakers || {};
 	}
 
 	async run(
@@ -164,58 +155,46 @@ export class VisualDirector extends BaseAgent {
 		script: Script,
 		audioDir: string,
 	): Promise<string[]> {
-		return this.ttsOrchestrator.withEngine(async () => {
-			const audio_paths: string[] = [];
-			const manifestChunks: AudioChunkManifest[] = [];
-			for (let i = 0; i < script.lines.length; i++) {
-				const line = script.lines[i];
-				if (!line) continue;
-				const audioPath = path.join(
-					audioDir,
-					`${String(i).padStart(3, "0")}.wav`,
-				);
-				const speakerId = this.speakers[line.speaker];
-				if (speakerId === undefined) {
-					throw new Error(
-						`CRITICAL: Unknown speaker '${line.speaker}' in script. No fallback allowed.`,
-					);
-				}
-				const cleanText = this.cleanScriptText(line.text);
-				AgentLogger.info(
-					this.name,
-					"TTS",
-					"GENERATE",
-					`[${i + 1}/${script.lines.length}] ${line.speaker} (ID: ${speakerId}): ${cleanText.slice(0, 30)}...`,
-				);
-				if (!fs.existsSync(audioPath)) {
-					const synthesis = await this.ttsOrchestrator.synthesize({
-						text: cleanText,
-						speakerId,
-					});
-					fs.writeFileSync(audioPath, synthesis.audio);
-				}
-				audio_paths.push(audioPath);
-				manifestChunks.push({
-					index: i,
-					script_speaker: line.speaker,
-					tts_requested_voice_id: speakerId,
-					resolved_voice_id: speakerId,
-					no_fallback_used: true,
-					output_path: audioPath,
-					text_preview: cleanText.slice(0, 50),
-				});
-			}
-			fs.writeJsonSync(
-				path.join(audioDir, "manifest.json"),
-				{
-					total_chunks: manifestChunks.length,
-					chunks: manifestChunks,
-					voice_map: this.speakers,
-				},
-				{ spaces: 2 },
+		const audio_paths: string[] = [];
+		const manifestChunks: AudioChunkManifest[] = [];
+		for (let i = 0; i < script.lines.length; i++) {
+			const line = script.lines[i];
+			if (!line) continue;
+			const audioPath = path.join(
+				audioDir,
+				`${String(i).padStart(3, "0")}.wav`,
 			);
-			return audio_paths;
-		});
+			const cleanText = this.cleanScriptText(line.text);
+			AgentLogger.info(
+				this.name,
+				"TTS",
+				"GENERATE",
+				`[${i + 1}/${script.lines.length}] ${line.speaker} (voice: ${this.voice.voice}): ${cleanText.slice(0, 30)}...`,
+			);
+			if (!fs.existsSync(audioPath)) {
+				fs.writeFileSync(
+					audioPath,
+					await this.voice.synthesize({ text: cleanText }),
+				);
+			}
+			audio_paths.push(audioPath);
+			manifestChunks.push({
+				index: i,
+				script_speaker: line.speaker,
+				output_path: audioPath,
+				text_preview: cleanText.slice(0, 50),
+			});
+		}
+		fs.writeJsonSync(
+			path.join(audioDir, "manifest.json"),
+			{
+				total_chunks: manifestChunks.length,
+				voice: this.voice.voice,
+				chunks: manifestChunks,
+			},
+			{ spaces: 2 },
+		);
+		return audio_paths;
 	}
 
 	private async getAudioDurations(audioPaths: string[]): Promise<number[]> {

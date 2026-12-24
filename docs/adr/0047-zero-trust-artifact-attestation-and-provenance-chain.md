@@ -28,7 +28,7 @@ Run 開始時に、その実行の「全入力条件」を固定し、ハッシ�
 
 ### 3. 実行時アテステーション (Runtime Attestation)
 「何をしたか」の自己申告ではなく、「実際に実行されたコマンドとパラメータ」をトレースする。
-- **Trace Logger**: `ffmpeg` の全引数、`Voicevox` への API リクエストボディ、`YouTube API` への送信メタデータをそのまま RAW データとして `evidence_raw.json` に記録する。
+- **Trace Logger**: `ffmpeg` の全引数、TTS エンジン（kafbrand 声）への入力テキスト、`YouTube API` への送信メタデータをそのまま RAW データとして `evidence_raw.json` に記録する。
 - **Negative Verification**: 許可されたドメイン以外の要素（別ドメインの話者IDやロゴ等）が「存在しないこと」を証明する。
 
 ### 4. 公開後アテステーション (Publish Attestation)
