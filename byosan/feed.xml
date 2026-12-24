@@ -10,6 +10,25 @@
   <itunes:image href="https://kafka2306.github.io/yt3/byosan/cover.jpg" />
   <image><url>https://kafka2306.github.io/yt3/byosan/cover.jpg</url><title>秒算マネー</title><link>https://kafka2306.github.io/yt3/byosan/</link></image>
   <item>
+    <title>原典は、メモリ不足ならNANDへの置き換えを探すと書く</title>
+    <guid isPermaLink="false">yt3:byosan:2026-12-23-daily-interactive-ep1v3short3</guid>
+    <enclosure url="https://github.com/KAFKA2306/yt3/releases/download/audio-byosan/byosan-2026-12-23-daily-interactive-ep1v3short3.m4a" length="744941" type="audio/mp4" />
+    <itunes:duration>0:00:44</itunes:duration>
+    <description>SK hynixの2026年第3四半期決算と、原典Letter 5の主張を、事実と主張に分けて読む短い解説です。
+
+この動画の要点
+・教育用です。銘柄の売買や保有を勧めるものではありません。
+
+チャプター
+0:00 原典の主張: NANDへの置き換え
+0:10 採用はまだ確認できていない
+
+参照資料
+Situational Awareness LP Letter 5（Q3 2026）
+https://gwern.net/doc/ai/scaling/economics/2026-11-24-leopoldaschenbrenner-situationalawareness-lpletter-5-q32026.pdf</description>
+    <pubDate>Wed, 23 Dec 2026 12:00:00 GMT</pubDate>
+  </item>
+<item>
     <title>来年と再来年の生産、半分以上は契約済み</title>
     <guid isPermaLink="false">yt3:byosan:2026-12-23-daily-interactive-ep1short2</guid>
     <enclosure url="https://github.com/KAFKA2306/yt3/releases/download/audio-byosan/byosan-2026-12-23-daily-interactive-ep1short2.m4a" length="789469" type="audio/mp4" />
