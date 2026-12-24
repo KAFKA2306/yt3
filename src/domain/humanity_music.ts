@@ -299,6 +299,10 @@ export const ConfigSchema = z.object({
 		ai_disclosure: z.string(),
 	}),
 	rights_declaration: z.string(),
+	generation: z.object({
+		tempo_bpm: z.object({ min: z.number(), max: z.number() }),
+		groove: z.string().min(1),
+	}),
 	story_contract: z.object({
 		observation_scope: z.array(z.string().min(1)).min(1),
 		required_spine: z.array(z.string().min(1)).min(1),
