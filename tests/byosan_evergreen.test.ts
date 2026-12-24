@@ -17,14 +17,14 @@ const loadSpec = (): ByosanFeatureSpec =>
 	parseAndAuditByosanFeatureSpec(fs.readJsonSync(SPEC_PATH));
 
 describe("Byosan evergreen production", () => {
-	test("the canonical narration uses one installed and verified voice", () => {
+	test("the canonical narration uses the kafbrand voice", () => {
 		const config = getByosanProductionConfig();
-		expect(config.providers.tts.voicevox.speakers).toEqual({ 青山龍星: 13 });
-		expect(config.feature_production.tts.voice_controls).toMatchObject({
-			speedScale: 0.95,
-			pitchScale: -0.02,
-			intonationScale: 1.08,
+		expect(config.providers.tts.kafbrand_voice).toMatchObject({
+			voice: "torano",
+			model: "models/tts/chibi-tts-torano",
+			seed: 42,
 		});
+		expect(config.feature_production.tts).not.toHaveProperty("voice_controls");
 		expect(config.feature_production.tts).not.toHaveProperty("speaker_caps");
 		expect(config.feature_production.tts).not.toHaveProperty("voice_presets");
 	});
