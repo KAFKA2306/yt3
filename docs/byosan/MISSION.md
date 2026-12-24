@@ -49,7 +49,7 @@ aliases:
 
 ## 発見の候補
 
-FactSetの決算・利益集計、Yardeniの市場構造と評価、企業開示・SEC、TrendForceの需給、MSCIの実証研究、FRED等の公的系列を起点にする。記事の公開時刻ではなく、数字の対比と視聴者への発見で選ぶ。取得結果は空、通信失敗、解析失敗を別々に記録し、取得失敗を新情報なしとして扱わない。`byosan_discovery_sources.json` の `source_failure_policy` は失敗元ごとの警告を残して巡回を続ける設定であり、使える候補が一つもない日は制作を止める。S&P Global Market Intelligenceのブロックは記録のまま保持し、アクセス制限を迂回しない。
+FactSetの決算・利益集計、Yardeniの市場構造と評価、企業開示・SEC、TrendForceの需給、MSCIの実証研究、FRED等の公的系列を起点にする。記事の公開時刻ではなく、数字の対比と視聴者への発見で選ぶ。取得結果は空、通信失敗、解析失敗を別々に記録し、取得失敗を新情報なしとして扱わない。`config/sources/byosan_discovery_sources.json` の `source_failure_policy` は失敗元ごとの警告を残して巡回を続ける設定であり、使える候補が一つもない日は制作を止める。S&P Global Market Intelligenceのブロックは記録のまま保持し、アクセス制限を迂回しない。
 
 ## 制作の柱
 
@@ -68,4 +68,4 @@ YouTubeの視聴者に届き、継続視聴と広告適合につながる独自�
 
 ## 公開の原則
 
-オーナー指示（2026-12-02）: 基本的に原則、公開を必ずする。成果の確認場所はYouTubeのみとする。品質と権利の条件を満たした日次本編とShortsは、ローカル準備や `PREPARED_NOT_PUBLISHED` のまま完了扱いにせず、YouTubeへ公開して読み戻し確認する。準備のみ・dry-runは明示的に opt-in された場合に限る。
+公開の権限・手順・完了条件の正本は [AGENTS.md](../../AGENTS.md) の Publication 節に置く。本書には重複して書かない。
