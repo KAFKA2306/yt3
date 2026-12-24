@@ -7,7 +7,7 @@
 
 | Role | Hex |
 | --- | --- |
-| Primary | `#7BA7E1` |
+| Primary | `#A8DDF4` |
 | Secondary | `#B8A7E6` |
 | Accent | `#F7B7C1` |
 | Success | `#A8D5BA` |
