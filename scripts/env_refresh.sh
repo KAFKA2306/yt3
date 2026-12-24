@@ -22,7 +22,7 @@ readonly DENIED=(
   'Bash(sudo:*)' 'Bash(rm -rf:*)' 'Bash(git push --force:*)' 'Bash(git push -f:*)'
   'Bash(git merge:*)' 'Bash(git reset --hard:*)' 'Bash(git clean:*)'
   'Bash(git branch -d:*)' 'Bash(git branch -D:*)' 'Bash(gh pr merge:*)'
-  'Bash(task publish:*)' 'Bash(task release:*)' 'Bash(task up:*)' 'Bash(task run:*)' 'Bash(task byosan:*)' 'Bash(task yawa:*)' 'Bash(task humanity:*)'
+  'Bash(task publish:*)' 'Bash(task release:*)' 'Bash(task run:*)' 'Bash(task byosan:*)' 'Bash(task yawa:*)' 'Bash(task humanity:*)'
 )
 
 record() {
