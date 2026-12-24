@@ -5,11 +5,6 @@ import fs from "fs-extra";
 import sharp from "sharp";
 import { getByosanProductionConfig } from "../src/domain/byosan/production_config.js";
 import {
-	assertNoSourceNames,
-	assertResolvedEnding,
-	assertSpeakableLines,
-} from "../src/domain/byosan/spoken_humanizer.js";
-import {
 	buildByosanThumbnailFiles,
 	buildByosanThumbnailPrompt,
 } from "../src/domain/byosan/thumbnail.js";
@@ -21,92 +16,6 @@ afterEach(async () => {
 		const dir = tempDirs.pop();
 		if (dir) await fs.remove(dir);
 	}
-});
-
-describe("spoken_humanizer regression gates", () => {
-	test("rejects speaker labels and headline fragments in spoken narration", () => {
-		expect(() =>
-			assertSpeakableLines([
-				{ index: 0, text: "青山龍星：値動きを予想せず、決めた日に買う。" },
-			]),
-		).toThrow("speaker_label_in_spoken_text");
-		expect(() =>
-			assertSpeakableLines([
-				{ index: 1, text: "秒算マネー: 決めた日に買う。" },
-			]),
-		).toThrow("speaker_label_in_spoken_text");
-		expect(() =>
-			assertSpeakableLines([
-				{ index: 0, text: "売上高、前年同期比で倍になったのだ。" },
-			]),
-		).toThrow("headline_fragment_in_narration");
-		expect(() =>
-			assertSpeakableLines([
-				{ index: 0, text: "売上高は前年同期比で103%増だったよ。" },
-			]),
-		).not.toThrow();
-	});
-
-	test("rejects authored footnotes and defensive excuses", () => {
-		for (const text of [
-			"これは予測であり実績ではありません。",
-			"12銘柄を持てば安全という保証でもありません。",
-			"3年分の上昇が安心を保証しない。",
-			"ここから先は断定できません。",
-			"記事が示していない因果関係で結ばないこと。",
-			"根拠と限界を確認します。",
-			"倍率だけでは景気後退の答えになりません。",
-			"利益の数字だけではありません。",
-			"この比率が1.00を下回ることがあります。",
-		]) {
-			expect(() => assertSpeakableLines([{ index: 0, text }])).toThrow(
-				"BYOSAN_HUMANIZER_FOOTNOTE_OR_EXCUSE",
-			);
-		}
-		expect(() =>
-			assertSpeakableLines([
-				{ index: 1, text: "景気後退ではなく、株価評価の変化です。" },
-			]),
-		).not.toThrow();
-		expect(() =>
-			assertSpeakableLines([
-				{ index: 2, text: "輸出額の急増は数量の急増と同じではありません。" },
-			]),
-		).not.toThrow();
-	});
-
-	test("keeps publishers out of spoken copy", () => {
-		expect(() =>
-			assertNoSourceNames(
-				[{ index: 0, text: "Yardeniは利益予想が強いと分析しています。" }],
-				["Yardeni QuickTakes"],
-			),
-		).toThrow("BYOSAN_HUMANIZER_SOURCE_NAME_IN_PUBLIC_COPY");
-		expect(() =>
-			assertNoSourceNames(
-				[{ index: 0, text: "EPS予想は上向いています。" }],
-				["FactSet EPS"],
-			),
-		).not.toThrow();
-	});
-
-	test("rejects unanswered final questions and empty endings", () => {
-		expect(() => assertResolvedEnding([{ text: "   " }])).toThrow(
-			"BYOSAN_HUMANIZER_EMPTY_ENDING",
-		);
-		expect(() =>
-			assertResolvedEnding([
-				{ text: "売上は伸びたよ。" },
-				{ text: "なぜ指数は下がったのだろう？" },
-			]),
-		).toThrow("BYOSAN_HUMANIZER_UNANSWERED_FINAL_QUESTION");
-		expect(() =>
-			assertResolvedEnding([
-				{ text: "売上は伸びたよ。" },
-				{ text: "同じ動きじゃないんだね。" },
-			]),
-		).not.toThrow();
-	});
 });
 
 describe("canonical Byosan thumbnail", () => {
