@@ -439,7 +439,102 @@ export function shortCaptionOffset(
 	return openingEnd;
 }
 
-function timedCaptions(runDir: string, duration: number): TimedCaption[] {
+/* Word-safe break score for placing a line or phrase break before chars[k].
+ * 3 after punctuation, 2 at a kana-to-kanji/katakana/digit boundary, 1 at a
+ * boundary between word classes, 0 inside a word (kanji pairs, digit runs,
+ * digit-to-kanji such as 2028|年, kana pairs). */
+export function breakScore(chars: string[], k: number): number {
+	const prev = chars[k - 1] ?? "";
+	const next = chars[k] ?? "";
+	const kind = (value: string): string => {
+		if (/[、。！？!?]/u.test(value)) return "P";
+		if (/\p{Script=Han}/u.test(value)) return "K";
+		if (/\p{Script=Hiragana}/u.test(value)) return "H";
+		if (/\p{Script=Katakana}/u.test(value)) return "T";
+		return "D";
+	};
+	const a = kind(prev);
+	const b = kind(next);
+	if (a === "P") return 3;
+	if (a === "H" && b !== "H" && b !== "P") return 2;
+	if (a === "K" && b === "H") return 1;
+	if (a === "T" && b === "H") return 1;
+	if (a === "D" && (b === "H" || b === "T")) return 1;
+	if (a === "K" && b === "D") return 1;
+	return 0;
+}
+
+/* Cuts one clause into phrases of at most 14 characters (one caption line in
+ * the JIZURA renderer, which otherwise wraps by count and can split a word),
+ * preferring word-safe breaks. */
+export function standalonePhrases(text: string, maxChars = 14): string[] {
+	const chars = Array.from(text.replace(/\s+/g, "").trim());
+	const phrases: string[] = [];
+	while (chars.length > maxChars) {
+		let cut = -1;
+		for (const minimum of [3, 2, 1]) {
+			for (let k = maxChars; k >= 4 && cut < 0; k--) {
+				if (breakScore(chars, k) >= minimum && (minimum < 2 || k >= 4)) cut = k;
+			}
+			if (cut >= 0) break;
+		}
+		if (cut < 0) cut = maxChars;
+		phrases.push(chars.slice(0, cut).join(""));
+		chars.splice(0, cut);
+	}
+	if (chars.length) {
+		const tail = chars.join("");
+		const last = phrases.at(-1);
+		if (last && tail.length < 4 && Array.from(last + tail).length <= maxChars)
+			phrases[phrases.length - 1] = last + tail;
+		else phrases.push(tail);
+	}
+	return phrases;
+}
+
+/* Standalone captions: join the subtitle fragments into clauses first (so a
+ * phrase never starts mid-word from a cue boundary), then cut each clause into
+ * word-safe phrases and share its time window in proportion to characters. */
+function standalonePhraseCaptions(
+	units: Array<{ start: number; end: number; text: string }>,
+): TimedCaption[] {
+	const groups: Array<{ start: number; end: number; text: string }> = [];
+	let group: { start: number; end: number; text: string } | null = null;
+	for (const unit of units) {
+		if (!group) group = { ...unit };
+		else {
+			group.end = unit.end;
+			group.text += unit.text;
+		}
+		if (/[、。！？!?]$/u.test(unit.text)) {
+			groups.push(group);
+			group = null;
+		}
+	}
+	if (group) groups.push(group);
+	const result: TimedCaption[] = [];
+	for (const item of groups) {
+		const phrases = standalonePhrases(item.text);
+		const total = phrases.reduce(
+			(sum, value) => sum + Array.from(value).length,
+			0,
+		);
+		let consumed = 0;
+		for (const phrase of phrases) {
+			const start = item.start + ((item.end - item.start) * consumed) / total;
+			consumed += Array.from(phrase).length;
+			const end = item.start + ((item.end - item.start) * consumed) / total;
+			result.push({ start, end, text: phrase });
+		}
+	}
+	return result;
+}
+
+function timedCaptions(
+	runDir: string,
+	duration: number,
+	standalone = false,
+): TimedCaption[] {
 	const source = [
 		"subtitles.ass",
 		"video.lrc",
@@ -452,6 +547,7 @@ function timedCaptions(runDir: string, duration: number): TimedCaption[] {
 	if (!source) throw new Error(`No timed captions are available for ${runDir}`);
 	const sourceTexts = timedCaptionSourceTexts(runDir);
 	const result: TimedCaption[] = [];
+	const units: Array<{ start: number; end: number; text: string }> = [];
 	for (const cue of captionsFromTimedText(source)) {
 		if (cue.start >= duration) continue;
 		const end = Math.min(duration, cue.end);
@@ -461,6 +557,10 @@ function timedCaptions(runDir: string, duration: number): TimedCaption[] {
 			.replace(/(?:\.\.\.|…|⋯)+$/u, "。")
 			.trim();
 		if (!restored || restored === "。") continue;
+		if (standalone) {
+			units.push({ start: cue.start, end, text: restored });
+			continue;
+		}
 		const chunks = splitJapaneseCaption(restored);
 		const sourceInterval = (end - cue.start) / chunks.length;
 		const interval = sourceInterval;
@@ -472,6 +572,14 @@ function timedCaptions(runDir: string, duration: number): TimedCaption[] {
 				text,
 			});
 		});
+	}
+	if (standalone) {
+		const phrases = standalonePhraseCaptions(units);
+		if (phrases.length < 4)
+			throw new Error(
+				`Standalone Short needs timed phrase captions; found only ${phrases.length} cues in ${source}`,
+			);
+		return phrases;
 	}
 	const visible = result.filter((cue) => cue.end - cue.start >= 0.45);
 	if (visible.length < 4)
@@ -504,6 +612,27 @@ export function shortBannerTopic(title: string, fallback: string): string {
 		throw new Error("SHORT_BANNER_TOPIC_EXCEEDS_40_CHARACTERS");
 	const middle = Math.ceil(chars.length / 2);
 	return `${chars.slice(0, middle).join("")}\n${chars.slice(middle).join("")}`;
+}
+
+/* Standalone banner: two lines split at the word-safe break nearest the middle,
+ * so the title never breaks inside a number or a word. */
+export function standaloneBannerTopic(title: string): string {
+	const chars = Array.from(title.split(/[|｜]/, 1)[0]?.trim() ?? "");
+	if (!chars.length) throw new Error("SHORT_BANNER_TOPIC_EMPTY");
+	if (chars.length <= 18) return chars.join("");
+	if (chars.length > 40)
+		throw new Error("SHORT_BANNER_TOPIC_EXCEEDS_40_CHARACTERS");
+	const middle = chars.length / 2;
+	let best = -1;
+	for (const minimum of [3, 2]) {
+		for (let k = 6; k <= chars.length - 6; k++) {
+			if (breakScore(chars, k) < minimum) continue;
+			if (best < 0 || Math.abs(k - middle) < Math.abs(best - middle)) best = k;
+		}
+		if (best >= 0) break;
+	}
+	if (best < 0) best = Math.ceil(chars.length / 2);
+	return `${chars.slice(0, best).join("")}\n${chars.slice(best).join("")}`;
 }
 
 function lrcTimestamp(seconds: number): string {
@@ -697,7 +826,11 @@ export async function generateVerticalShort(input: {
 	) {
 		throw new Error(`Unsupported Shorts domain: ${input.runId}`);
 	}
-	const allCues = timedCaptions(input.runDir, sourceDuration);
+	const allCues = timedCaptions(
+		input.runDir,
+		sourceDuration,
+		Boolean(standalone),
+	);
 	const song = record(path.join(input.runDir, "song.json"));
 	const generationId = text(song.id);
 	const visualPlan = generationId
@@ -749,7 +882,9 @@ export async function generateVerticalShort(input: {
 			.join("/") ?? "今朝";
 	const visualTopic = byosanPanel
 		? `今朝の要点 | ${shortDate}`
-		: shortBannerTopic(title, topic);
+		: standalone
+			? standaloneBannerTopic(title)
+			: shortBannerTopic(title, topic);
 	const artist = byosanPanel
 		? `${byosanPanel.leftValue} → ${byosanPanel.rightValue}`
 		: domain === "humanity_observatory"
@@ -834,6 +969,8 @@ export async function generateVerticalShort(input: {
 			String(seed),
 			String(storyWindow.startSeconds),
 			String(durationSeconds),
+			// Standalone only: keep JIZURA's native scene so the frame keeps moving.
+			...(standalone ? ["native"] : []),
 		]);
 		const jizuraAudit = record(jizuraVideo.replace(/\.mp4$/i, ".jizura.json"));
 		templateAudit =
