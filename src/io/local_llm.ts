@@ -16,7 +16,12 @@ export type LocalLlmInput<T> = {
 	jsonSchema?: z.ZodType;
 };
 
-function command(commandName: string, args: string[], input?: string): string {
+function command(
+	commandName: string,
+	args: string[],
+	input?: string,
+	onStderr?: (stderr: string) => void,
+): string {
 	const result = spawnSync(commandName, args, {
 		encoding: "utf8",
 		input,
@@ -28,6 +33,8 @@ function command(commandName: string, args: string[], input?: string): string {
 			`${commandName} ${args.join(" ")} exited ${result.status ?? "without an exit code"}: ${(result.stderr ?? "").trim().slice(-500)}`,
 		);
 	}
+	const stderr = (result.stderr ?? "").trim();
+	if (stderr) onStderr?.(stderr);
 	return result.stdout.trim();
 }
 
@@ -59,6 +66,7 @@ function invokeLocalProcess(
 			schema: JSON.parse(input.jsonSchema),
 			name: input.name,
 		}),
+		(stderr) => console.warn(`[LOCAL_LLM:${input.name}] ${stderr}`),
 	);
 }
 
