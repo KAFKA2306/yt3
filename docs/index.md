@@ -11,6 +11,12 @@ YT3 は **3 つの YouTube チャンネル（秒算マネー・夜話アーカ�
 - **普段の入口**: `task bench:all`（3 チャンネル L1 診断）、`task resident:status` / `task resident:ledger`（常駐稼働・オーナー操作待ち確認）、`task analytics:build`（dbt 実績マート更新）。
 - **プロジェクト非固有の設備・GPU 節約規約・共通ハーネス**: ユーザー全体正本（`~/.gemini/config/workstation.md`, `~/.gemini/config/AGENTS.md`）を参照。
 
+## 全体目標
+
+- **目標**: 1億円。期限は設けない。
+- **当面の到達点**: YouTube パートナープログラム本収益化の条件（登録者 1,000 人、直近 365 日の長尺再生 4,000 時間）。
+- 各チャンネルの指標は、下記の各 Mission の指標節を正本とする。本節は目標と到達点だけを定める。
+
 ## チャンネル Mission・制作方針
 
 - [秒算マネー Mission](byosan/MISSION.md) - 世界の企業・AI・マクロ経済の「数字の裏にある構造」を一次資料と歴史比較で届ける2レーン方針と収益化 KPI。

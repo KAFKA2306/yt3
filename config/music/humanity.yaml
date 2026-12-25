@@ -7,6 +7,7 @@ yue:
   memory_budget_gib: 12
   license_file: /home/kafka/YuE/MODEL_LICENSE
   license_clause: Individual creators and output monetization
+  # 起動許可の下限（MiB）。ピーク VRAM の実測ではない。各ワークロードのピーク VRAM を計測してから値を決める。
   min_free_vram_mib: 9000
   min_free_ram_mib: 10000
   snapshot_dir: /home/kafka/.cache/hf-kafka/hub/models--m-a-p--YuE2-3B/snapshots
