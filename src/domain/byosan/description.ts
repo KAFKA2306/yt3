@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { withKafbrandVoiceCredit } from "../kafbrand_credit.js";
 import type { ByosanFeatureSource, ByosanFeatureSpec } from "./feature_spec.js";
 
 const nonEmptyString = z.string().min(1);
@@ -106,12 +107,15 @@ export function buildByosanDescription(
 	const bullets = spec.descriptionBullets
 		.map((bullet) => `・${bullet}`)
 		.join("\n");
-	return [
-		spec.descriptionLead,
-		`${config.headings.key_points}\n${bullets}`,
-		`${config.headings.chapters}\n${chapters}`,
-		...(spec.sources.length > 0
-			? [`${config.headings.references}\n${sourceBlock(spec.sources)}`]
-			: []),
-	].join("\n\n");
+	// 秒算マネーは kafbrand の声で話すため、表記は説明文の末尾に必ず入る。
+	return withKafbrandVoiceCredit(
+		[
+			spec.descriptionLead,
+			`${config.headings.key_points}\n${bullets}`,
+			`${config.headings.chapters}\n${chapters}`,
+			...(spec.sources.length > 0
+				? [`${config.headings.references}\n${sourceBlock(spec.sources)}`]
+				: []),
+		].join("\n\n"),
+	);
 }
