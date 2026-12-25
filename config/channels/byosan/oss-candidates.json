@@ -192,7 +192,7 @@
 		{
 			"candidate_id": "comfyui-wan",
 			"display_name": "ComfyUI + Wan",
-			"quality_target": "Hero-shot quality and generation cost as an isolated sidecar",
+			"quality_target": "Hero-shot quality and generation cost as an isolated sidecar. Decision 2026-12-25 (item 401 Q1, owner approved recommendation): not adopted for production (adoption_decision stays null); benchmark limited to Hero Shot only; benchmark runs after GPU measurement completes",
 			"benchmark_priority": "SIDECAR",
 			"components": [
 				{
