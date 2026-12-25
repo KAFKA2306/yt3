@@ -137,7 +137,7 @@ export function resolveLocalConfig(
 	return {
 		apiKey: envValue("LOCAL_LLM_API_KEY"),
 		baseUrl: parsed.toString().replace(/\/$/, "").replace(/\/v1$/, ""),
-		model: envValue("LOCAL_LLM_ALIAS") || "Bonsai 2.5",
+		model: envValue("LOCAL_LLM_ALIAS") || "Neptun3-Two-Pro",
 	};
 }
 
