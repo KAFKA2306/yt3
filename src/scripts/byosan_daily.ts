@@ -195,6 +195,41 @@ function selectionFinding(code: string): QualityFinding {
 	};
 }
 
+/**
+ * Records which sources the feature draft is built on. When no article is
+ * from the run's day, the draft continues on the baseline articles and this
+ * record states that explicitly.
+ */
+export function recordCurrentArticleStatus(
+	runDir: string,
+	input: FeatureDraftInput,
+): void {
+	const sourceOf = ({
+		title,
+		url,
+		issuer,
+		published,
+	}: FeatureDraftInput["baseline"][number]) => ({
+		title,
+		url,
+		issuer,
+		published,
+	});
+	fs.outputJsonSync(
+		path.join(runDir, "research", "current_article_status.json"),
+		{
+			as_of: input.asOf,
+			status:
+				input.today.length > 0
+					? "current_articles"
+					: "no_current_article_continued_on_baseline",
+			today_sources: input.today.map(sourceOf),
+			baseline_sources: input.baseline.map(sourceOf),
+		},
+		{ spaces: 2 },
+	);
+}
+
 export function selectByosanStoryAngle(input: FeatureDraftInput): {
 	selection: StorySelection;
 	selectedInput: FeatureDraftInput;
@@ -1086,6 +1121,7 @@ async function runByosanDaily(): Promise<void> {
 		publishedUrls,
 		subject: factSheet?.sheet.subject,
 	});
+	recordCurrentArticleStatus(store.runDir, input);
 	let spec: ByosanFeatureSpec;
 	if (checkpoint.stages.spec_ready && (await fs.pathExists(specPath))) {
 		spec = parseAndAuditByosanFeatureSpec(await fs.readJson(specPath));

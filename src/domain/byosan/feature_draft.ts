@@ -55,20 +55,17 @@ export function prepareFeatureDraftInput(
 	const today = input.today.filter(
 		(article) => !isPublished(article, input.publishedUrls),
 	);
-	if (today.length === 0) {
+	const seen = new Set(today.map((article) => article.url));
+	const baseline = input.baseline.filter(
+		(article) =>
+			!seen.has(article.url) && !isPublished(article, input.publishedUrls),
+	);
+	if (today.length === 0 && baseline.length === 0) {
 		throw new Error(
 			"BYOSAN_ANGLE_STOP: no unpublished articles in registered sources",
 		);
 	}
-	const seen = new Set(today.map((article) => article.url));
-	return {
-		...input,
-		today,
-		baseline: input.baseline.filter(
-			(article) =>
-				!seen.has(article.url) && !isPublished(article, input.publishedUrls),
-		),
-	};
+	return { ...input, today, baseline };
 }
 
 const renderArticles = (articles: DraftArticle[]): string =>
@@ -79,8 +76,15 @@ const renderArticles = (articles: DraftArticle[]): string =>
 		)
 		.join("\n\n");
 
+const NO_CURRENT_ARTICLE_NOTICE =
+	"（当日の新着記事はありません。以下の背景記事だけで話題を組み立て、「今日」の出来事として書きません。）";
+
 export function renderFeatureDraftInput(input: FeatureDraftInput): string {
-	return `${input.subject ? `[今日の題材（固定）]\n${input.subject}\n\n` : ""}[今日の新着記事]\n${renderArticles(input.today)}\n\n[背景（直近の記事）]\n${renderArticles(input.baseline)}`;
+	const todayText =
+		input.today.length > 0
+			? renderArticles(input.today)
+			: NO_CURRENT_ARTICLE_NOTICE;
+	return `${input.subject ? `[今日の題材（固定）]\n${input.subject}\n\n` : ""}[今日の新着記事]\n${todayText}\n\n[背景（直近の記事）]\n${renderArticles(input.baseline)}`;
 }
 
 function inputArticles(input: FeatureDraftInput): DraftArticle[] {
