@@ -8,6 +8,7 @@ import {
 	findPublishedByosanRunForDate,
 	hasConflictingCurrentGrowthRates,
 	recordByosanFailure,
+	recordCurrentArticleStatus,
 	selectionContainsSourceMismatch,
 } from "../src/scripts/byosan_daily.js";
 
@@ -230,5 +231,54 @@ describe("byosan failure retry limits", () => {
 			failure_class: "RESEARCH_ANGLE_STOP",
 			stage: "RESEARCH",
 		});
+	});
+});
+
+describe("byosan current-article record", () => {
+	const article = (url: string) => ({
+		title: "基準記事",
+		url,
+		issuer: "FactSet",
+		published: "2026-12-01",
+		body: "本文",
+	});
+
+	test("records that the draft continued on baseline articles when no article is from today", async () => {
+		const runDir = await makeRunDir();
+		recordCurrentArticleStatus(runDir, {
+			runId: "byosan_money/2026-12-25-daily",
+			asOf: "2026-12-25",
+			today: [],
+			baseline: [article("https://insight.factset.com/baseline-a")],
+			publishedUrls: new Set(),
+		});
+		const record = await fs.readJson(
+			path.join(runDir, "research", "current_article_status.json"),
+		);
+		expect(record.status).toBe("no_current_article_continued_on_baseline");
+		expect(record.today_sources).toEqual([]);
+		expect(record.baseline_sources).toEqual([
+			{
+				title: "基準記事",
+				url: "https://insight.factset.com/baseline-a",
+				issuer: "FactSet",
+				published: "2026-12-01",
+			},
+		]);
+	});
+
+	test("records current articles as the status when today has articles", async () => {
+		const runDir = await makeRunDir();
+		recordCurrentArticleStatus(runDir, {
+			runId: "byosan_money/2026-12-25-daily",
+			asOf: "2026-12-25",
+			today: [article("https://example.test/today")],
+			baseline: [],
+			publishedUrls: new Set(),
+		});
+		const record = await fs.readJson(
+			path.join(runDir, "research", "current_article_status.json"),
+		);
+		expect(record.status).toBe("current_articles");
 	});
 });
