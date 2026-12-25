@@ -174,6 +174,7 @@ describe("buildByosanDescription", () => {
 				"この動画の要点\n・要点1です。",
 				"チャプター\n0:00 A\n0:20 B\n0:40 C",
 				"参照資料\n第一ライフ\nhttps://example.com/cited\n\n日本銀行\nhttps://example.com/index",
+				"Generated with chibi-tts-torano (Apache-2.0)",
 			].join("\n\n"),
 		);
 	});
