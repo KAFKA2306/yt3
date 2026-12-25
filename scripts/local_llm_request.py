@@ -8,6 +8,7 @@ from contextlib import nullcontext
 import json
 import os
 from pathlib import Path
+import re
 import subprocess
 import sys
 import time
@@ -18,6 +19,21 @@ import urllib.request
 LOCK_PATH = Path.home() / ".cache/yt3-gpu.lock"
 NVIDIA_SMI = "/usr/lib/wsl/lib/nvidia-smi"
 START_MIN_FREE_VRAM_MIB = 8500
+
+
+def response_format_for(request: dict) -> dict:
+    # The caller's JSON Schema constrains the output (llama-server json_schema grammar).
+    name = re.sub(r"[^A-Za-z0-9_-]", "_", str(request.get("name", "")))[:64] or "structured_output"
+    return {"type": "json_schema", "json_schema": {"name": name, "schema": request["schema"]}}
+
+
+def is_json_text(text: str) -> bool:
+    unfenced = re.sub(r"^```(?:json)?\s*|\s*```$", "", text.strip(), flags=re.IGNORECASE)
+    try:
+        json.loads(unfenced)
+    except ValueError:
+        return False
+    return True
 
 
 def systemd_state() -> str:
@@ -110,10 +126,8 @@ def main() -> int:
     with lock_context as lock_file:
         if lock_file is not None:
             fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
-        stop_after_authoring = False
         try:
             initial_state = systemd_state()
-            stop_after_authoring = initial_state != "inactive"
             if health_status(base_url) != 200:
                 if initial_state in {"inactive", "failed"}:
                     free = free_vram_mib()
@@ -132,7 +146,6 @@ def main() -> int:
                         ["systemctl", "--user", "start", "local-llm.service"], check=True
                     )
                     started_by_this_call = True
-                    stop_after_authoring = True
                 elif initial_state not in {"active", "activating"}:
                     raise RuntimeError(
                         f"Local LLM service has unsafe state before inference: {initial_state}"
@@ -142,7 +155,8 @@ def main() -> int:
             payload = {
                 "model": request["model"],
                 "temperature": 0,
-                "enable_thinking": False,
+                "chat_template_kwargs": {"enable_thinking": False},
+                "response_format": response_format_for(request),
                 "messages": [
                     {
                         "role": "user",
@@ -183,10 +197,17 @@ def main() -> int:
                 raise RuntimeError("Local LLM returned no message content") from error
             if not isinstance(content, str) or not content.strip():
                 raise RuntimeError("Local LLM returned an empty response")
+            if not is_json_text(content):
+                finish_reason = body["choices"][0].get("finish_reason")
+                print(
+                    f"Local LLM non-JSON response: finish_reason={finish_reason!r} "
+                    f"head={content[:200]!r}",
+                    file=sys.stderr,
+                )
             sys.stdout.write(content)
             return 0
         finally:
-            if started_by_this_call or stop_after_authoring:
+            if started_by_this_call:
                 stop_local_llm()
 
 
