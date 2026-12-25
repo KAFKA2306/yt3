@@ -10,6 +10,7 @@ import {
 	uploadAndVerifyCaption,
 	verifyScheduledPublish,
 } from "../dancer_publication.js";
+import { withKafbrandVoiceCredit } from "../kafbrand_credit.js";
 import { assertObjectiveMediaPublication } from "../objective_qa_gate.js";
 import {
 	loadPublicationState,
@@ -321,7 +322,7 @@ export class PublishAgent extends BaseAgent {
 				try {
 					return await youtube.videos.insert({
 						part: ["snippet", "status"],
-						requestBody: this.createYouTubeSnippet(state, ytCfg),
+						requestBody: this.createYouTubeSnippet(state, ytCfg, cfg),
 						media: { body: fs.createReadStream(videoPath) },
 					});
 				} catch (error) {
@@ -505,15 +506,27 @@ export class PublishAgent extends BaseAgent {
 	private createYouTubeSnippet(
 		state: AgentState,
 		ytCfg: NonNullable<AppConfig["steps"]["youtube"]>,
+		cfg: AppConfig,
 	) {
 		const metadata = state.metadata;
+		const rawDescription = metadata?.description || "";
+		// kafbrand の声を使う製品（tts.kafbrand_voice を持つ設定）は、Apache-2.0 の表記を必ず末尾に残す。
+		const usesKafbrandVoice = Boolean(cfg.providers?.tts?.kafbrand_voice);
+		const description = usesKafbrandVoice
+			? withKafbrandVoiceCredit(rawDescription)
+			: rawDescription;
+		if (
+			usesKafbrandVoice &&
+			description.length > ytCfg.max_description_length
+		) {
+			throw new Error(
+				`YouTube description with the kafbrand voice credit exceeds ${ytCfg.max_description_length} characters; the credit must not be truncated`,
+			);
+		}
 		return {
 			snippet: {
 				title: (metadata?.title || "").substring(0, ytCfg.max_title_length),
-				description: (metadata?.description || "").substring(
-					0,
-					ytCfg.max_description_length,
-				),
+				description: description.substring(0, ytCfg.max_description_length),
 				tags: [...(ytCfg.default_tags || []), ...(metadata?.tags || [])],
 				categoryId: (ytCfg.category_id || 24).toString(),
 			},
