@@ -7,13 +7,19 @@ describe("creative cross-provider automatic routing", () => {
 		expect(titleChain.length).toBe(3);
 		expect(titleChain[0]?.provider).toBe("codex");
 		expect(titleChain[1]?.provider).toBe("agy");
-		expect(titleChain[2]).toEqual({ provider: "local", model: "Neptun3-Two-Pro" });
+		expect(titleChain[2]).toEqual({
+			provider: "local",
+			model: "Neptun3-Two-Pro",
+		});
 
 		const draftChain = routeChainFor("draft");
 		expect(draftChain.length).toBe(3);
 		expect(draftChain[0]?.provider).toBe("codex");
 		expect(draftChain[1]?.provider).toBe("agy");
-		expect(draftChain[2]).toEqual({ provider: "local", model: "Neptun3-Two-Pro" });
+		expect(draftChain[2]).toEqual({
+			provider: "local",
+			model: "Neptun3-Two-Pro",
+		});
 	});
 
 	test("detects quota/rate-limit/capacity/outage errors for failover", () => {
