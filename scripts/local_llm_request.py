@@ -126,10 +126,8 @@ def main() -> int:
     with lock_context as lock_file:
         if lock_file is not None:
             fcntl.flock(lock_file.fileno(), fcntl.LOCK_EX)
-        stop_after_authoring = False
         try:
             initial_state = systemd_state()
-            stop_after_authoring = initial_state != "inactive"
             if health_status(base_url) != 200:
                 if initial_state in {"inactive", "failed"}:
                     free = free_vram_mib()
@@ -148,7 +146,6 @@ def main() -> int:
                         ["systemctl", "--user", "start", "local-llm.service"], check=True
                     )
                     started_by_this_call = True
-                    stop_after_authoring = True
                 elif initial_state not in {"active", "activating"}:
                     raise RuntimeError(
                         f"Local LLM service has unsafe state before inference: {initial_state}"
@@ -210,7 +207,7 @@ def main() -> int:
             sys.stdout.write(content)
             return 0
         finally:
-            if started_by_this_call or stop_after_authoring:
+            if started_by_this_call:
                 stop_local_llm()
 
 
