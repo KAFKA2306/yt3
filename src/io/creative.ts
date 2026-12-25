@@ -248,8 +248,9 @@ export function invokeCreativeStructured<T>(input: {
 				model: route.model,
 				error: msg.slice(0, 300),
 			});
+			// Keep the tail: the specific cause usually comes last. The receipt keeps the head (300).
 			console.warn(
-				`[CREATIVE:FAILOVER] name=${input.name} from=${routeKey(route)} to=${routeKey(next)} reason=${msg.slice(0, 180)}`,
+				`[CREATIVE:FAILOVER] name=${input.name} from=${routeKey(route)} to=${routeKey(next)} reason=${msg.slice(-300)}`,
 			);
 		}
 	}
