@@ -12,9 +12,9 @@ fallbacks:
     - provider: agy
       model: gemini-4-hydrogen-medium
     - provider: local
-      model: bonsai-2.5
+      model: Neptun3-Two-Pro
   draft:
     - provider: agy
       model: gemini-4-hydrogen-medium
     - provider: local
-      model: bonsai-2.5
+      model: Neptun3-Two-Pro
