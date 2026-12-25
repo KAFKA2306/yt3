@@ -113,6 +113,32 @@ class LocalLlmRequestTest(unittest.TestCase):
         self.assertEqual(code, 0)
         self.assertEqual(self.stderr.getvalue(), "")
 
+    def test_does_not_stop_a_service_this_call_did_not_start(self) -> None:
+        with mock.patch.object(llr, "systemd_state", return_value="active"):
+            code, _ = self.run_main(chat_body('{"title":"x"}'))
+        self.assertEqual(code, 0)
+        llr.stop_local_llm.assert_not_called()
+        start_calls = [c for c in llr.subprocess.run.call_args_list if "start" in c.args[0]]
+        self.assertEqual(start_calls, [])
+
+    def test_does_not_stop_an_activating_service_it_did_not_start(self) -> None:
+        with (
+            mock.patch.object(llr, "systemd_state", return_value="activating"),
+            mock.patch.object(llr, "health_status", return_value=503),
+        ):
+            code, _ = self.run_main(chat_body('{"title":"x"}'))
+        self.assertEqual(code, 0)
+        llr.wait_healthy.assert_called_once()
+        llr.stop_local_llm.assert_not_called()
+
+    def test_stops_only_the_service_it_started(self) -> None:
+        with mock.patch.object(llr, "health_status", side_effect=[None, 200]):
+            code, _ = self.run_main(chat_body('{"title":"x"}'))
+        self.assertEqual(code, 0)
+        llr.stop_local_llm.assert_called_once()
+        start_calls = [c for c in llr.subprocess.run.call_args_list if "start" in c.args[0]]
+        self.assertEqual(len(start_calls), 1)
+
     def test_response_format_name_is_sanitized_and_bounded(self) -> None:
         long_name = "a b/" * 40
         fmt = llr.response_format_for({"name": long_name, "schema": SCHEMA})
