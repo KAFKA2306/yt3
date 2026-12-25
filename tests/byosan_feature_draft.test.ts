@@ -195,3 +195,44 @@ describe("diagnostics against the input articles", () => {
 		);
 	});
 });
+
+describe("prepareFeatureDraftInput without a current article", () => {
+	const baselineArticle = () => {
+		const [first] = fixtureInput().today;
+		if (!first) throw new Error("fixture article is missing");
+		return { ...first, url: "https://example.test/baseline-article" };
+	};
+
+	test("continues on baseline articles when no article is from today", () => {
+		const baseline = baselineArticle();
+		const prepared = prepareFeatureDraftInput({
+			...fixtureInput(),
+			today: [],
+			baseline: [baseline],
+		});
+		expect(prepared.today).toEqual([]);
+		expect(prepared.baseline.map((article) => article.url)).toEqual([
+			baseline.url,
+		]);
+	});
+
+	test("still stops when neither today nor baseline articles remain", () => {
+		expect(() =>
+			prepareFeatureDraftInput({ ...fixtureInput(), today: [], baseline: [] }),
+		).toThrow(
+			"BYOSAN_ANGLE_STOP: no unpublished articles in registered sources",
+		);
+	});
+
+	test("drops baseline articles that were already published", () => {
+		const baseline = baselineArticle();
+		expect(() =>
+			prepareFeatureDraftInput({
+				...fixtureInput(),
+				today: [],
+				baseline: [baseline],
+				publishedUrls: new Set([baseline.url]),
+			}),
+		).toThrow("BYOSAN_ANGLE_STOP");
+	});
+});
