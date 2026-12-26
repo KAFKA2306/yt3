@@ -14,6 +14,10 @@ import {
 	titleProposalPrompt,
 } from "../domain/creative_authoring.js";
 import {
+	sharedViewerFacingEditorialPrompt,
+	viewerFacingEditorialPrompt,
+} from "../domain/viewer_facing_editorial.js";
+import {
 	assertUnprivileged,
 	buildDescription,
 	buildTags,
@@ -359,6 +363,7 @@ function scriptPrompt(
 			].join("\n")
 		: "";
 	return [
+		viewerFacingEditorialPrompt("yawa"),
 		"あなたは夜話アーカイブの制作AIです。次のYAMLは目的・広告適合・固定キャスト方針です。",
 		JSON.stringify(config.creative),
 		"固定キャスト正本（docs/yawa/characters.json）:",
@@ -578,8 +583,7 @@ function generateScript(
 	} else {
 		const recent = recentYawaEpisodes(dir);
 		const seriesEp = loadActiveSeriesEpisode();
-		const titleRules =
-			"Sound Forest 型の検索・用途適合タイトル（45文字以内目安）: 冒頭または末尾に【作業用・睡眠導入】または【ASMR・穏やかな会話劇】のような聴取用途を自然に入れ、固定キャスト（日向はるか / 白瀬しずく / 月島なお）の誰と・どんな心地よい場所や音（雨音の古本喫茶、夜の紅茶、静かな図書室等）で過ごす時間かが一目で伝わる自然な日本語タイトルにする。直近作品と同じキャスト・同じ『終電・深夜の寝かしつけ』表現の反復を避け、全年齢・広告適合（緑アイコン）に反する性的連想ワード（添い寝・耳舐め・18+系等）を入れない。";
+		const titleRules = `${sharedViewerFacingEditorialPrompt()}\n\nSound Forest 型の検索・用途適合タイトル（45文字以内目安）: 冒頭または末尾に【作業用・睡眠導入】または【ASMR・穏やかな会話劇】のような聴取用途を自然に入れ、固定キャスト（日向はるか / 白瀬しずく / 月島なお）の誰と・どんな心地よい場所や音（雨音の古本喫茶、夜の紅茶、静かな図書室等）で過ごす時間かが一目で伝わる自然な日本語タイトルにする。直近作品と同じキャスト・同じ『終電・深夜の寝かしつけ』表現の反復を避け、全年齢・広告適合（緑アイコン）に反する性的連想ワード（添い寝・耳舐め・18+系等）を入れない。`;
 		if (seriesEp) {
 			const authored = invokeCreativeStructured({
 				name: "yawa_script",

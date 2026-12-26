@@ -74,6 +74,10 @@ import {
 	titleProposalPrompt,
 } from "../domain/creative_authoring.js";
 import {
+	sharedViewerFacingEditorialPrompt,
+	viewerFacingEditorialPrompt,
+} from "../domain/viewer_facing_editorial.js";
+import {
 	AssetStore,
 	getRunIdDateString,
 	loadConfig,
@@ -280,6 +284,7 @@ export function selectByosanStoryAngle(input: FeatureDraftInput): {
 			kind: "title",
 			schema: StorySelectionSchema,
 			prompt: [
+				sharedViewerFacingEditorialPrompt(),
 				BYOSAN_RESEARCH_WATCHPOINT_POLICY,
 				"あなたは秒算マネーの企画編集者です。記事一覧から、最も視聴者の頭に残る一つの構造的な発見を選びます。",
 				"候補に驚くべき結果の逆転、需給の詰まり、評価と利益の乖離、意外な歴史的な仕組みが一つでもあれば、それを選びます。記事内の数字の誤記や矛盾、出典上の不整合そのものを動画の題材にしません。そうした候補は退け、数字と仕組みが一貫した別の逆説を選びます。雇用予測、経済カレンダー、来週の予定、一般的な発表記事は、実質的な逆説が候補にある日は必ず退けます。最新公開時刻を価値の基準にしません。",
@@ -729,8 +734,7 @@ export function generateFeatureSpec(
 	} = selectByosanStoryAngle(input);
 	const articles = renderFeatureDraftInput(selectedInput);
 	const lane = input.subject ? "deep_dive_feature" : "daily_selected_news";
-	const titleRules =
-		"PAN × yutakabu 型の非クリックベイト設計：検証済みの日付・四半期（例:【12月】【Q3】など本文に根拠がある場合）と馴染みのある市場・企業キーワード（米国株、S&P500、AI半導体、FRB等、選定記事にあるものだけ）を前に置き、一次数値の鮮やかなコントラスト（例: 利益+24%なのにPER10倍）と逆説の問い（なぜ？／条件は？）を36〜48文字程度で一直線に結ぶ。数字と名称は選定記事本文で明記されたものだけを使います。採用した物語設計のangle・hook・answerを企画の芯として保ち、別の数字や逆説へすり替えません。見出し・冒頭・概要欄だけでも主張と得られる価値を伝え、続きや答えを隠す予告、リプ・固定コメントへの誘導、反応を求める engagement bait を使いません。挨拶、ニュース名の羅列、注釈、言い訳、予防線、免責、説明的な副題を入れず、実際の本文の魅力を約束する。売買推奨や根拠のない爆益・暴落確定・知らないと損の煽りは書かない。";
+	const titleRules = `${sharedViewerFacingEditorialPrompt()}\n\nPAN × yutakabu 型の非クリックベイト設計：検証済みの日付・四半期（例:【12月】【Q3】など本文に根拠がある場合）と馴染みのある市場・企業キーワード（米国株、S&P500、AI半導体、FRB等、選定記事にあるものだけ）を前に置き、一次数値の鮮やかなコントラスト（例: 利益+24%なのにPER10倍）と逆説の問い（なぜ？／条件は？）を36〜48文字程度で一直線に結ぶ。数字と名称は選定記事本文で明記されたものだけを使います。採用した物語設計のangle・hook・answerを企画の芯として保ち、別の数字や逆説へすり替えません。見出し・冒頭・概要欄だけでも主張と得られる価値を伝え、続きや答えを隠す予告、リプ・固定コメントへの誘導、反応を求める engagement bait を使いません。挨拶、ニュース名の羅列、注釈、言い訳、予防線、免責、説明的な副題を入れず、実際の本文の魅力を約束する。売買推奨や根拠のない爆益・暴落確定・知らないと損の煽りは書かない。`;
 	const titleProposal = invokeCreativeStructured({
 		name: "byosan_title_proposal",
 		kind: "title",
@@ -773,6 +777,7 @@ export function generateFeatureSpec(
 		schema: z.unknown(),
 		jsonSchema: ByosanFeatureDraftSchema,
 		prompt: [
+			viewerFacingEditorialPrompt("byosan"),
 			system,
 			BYOSAN_RESEARCH_WATCHPOINT_POLICY,
 			`採用タイトル: ${titleProposal.value.title}`,
