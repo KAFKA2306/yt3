@@ -466,23 +466,28 @@ from irodori_tts.checkpoint import (
 )
 from irodori_tts.text_normalization import normalize_text
 
-checkpoint_repo, revision, input_file = sys.argv[1:]
+checkpoint_source, revision, input_file = sys.argv[1:]
+parts = checkpoint_source.strip("/").split("/")
+if len(parts) not in (2, 3):
+    raise ValueError(f"hf checkpoint must be owner/repo or owner/repo/subfolder: {checkpoint_source}")
+repo_id = "/".join(parts[:2])
+checkpoint_relative = "/".join(parts[2:] + ["model.safetensors"])
 try:
     snapshot = Path(snapshot_download(
-        repo_id=checkpoint_repo,
+        repo_id=repo_id,
         revision=revision,
-        allow_patterns=["model.safetensors", "tokenizer/*"],
+        allow_patterns=[checkpoint_relative, "tokenizer/*"],
         local_files_only=True,
     ))
 except Exception:
     snapshot = Path(snapshot_download(
-        repo_id=checkpoint_repo,
+        repo_id=repo_id,
         revision=revision,
-        allow_patterns=["model.safetensors", "tokenizer/*"],
+        allow_patterns=[checkpoint_relative, "tokenizer/*"],
     ))
-checkpoint = snapshot / "model.safetensors"
+checkpoint = snapshot / checkpoint_relative
 if not checkpoint.is_file():
-    raise FileNotFoundError(f"Pinned v5-MF checkpoint missing: {checkpoint_repo}@{revision}")
+    raise FileNotFoundError(f"Pinned checkpoint missing: {checkpoint_source}@{revision}")
 _, flat_config, _ = read_export_header(checkpoint)
 model_config, inference_config = split_export_config(flat_config)
 model_cfg = read_v5_model_config(model_config)
