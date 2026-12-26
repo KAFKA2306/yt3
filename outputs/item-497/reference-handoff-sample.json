@@ -11,6 +11,7 @@
       "claim_id": "sample-item-493-claim-1",
       "text": "EVO-X2 64GB: 347,999円、70.2 tok/s",
       "status": "UNVERIFIED",
+      "value_scope": "reported candidate figures; do not treat the price as a complete purchase total",
       "primary_source_url": null,
       "retrieved_at": null,
       "measurement_conditions": null
@@ -19,15 +20,21 @@
       "claim_id": "sample-item-493-claim-2",
       "text": "中古RTX 3090自作: 424,980円、160.13 tok/s",
       "status": "UNVERIFIED",
+      "value_scope": "reported candidate figures; complete PC price and matched speed log are missing",
       "primary_source_url": null,
       "retrieved_at": null,
       "measurement_conditions": null
     }
   ],
+  "comparison_method": {
+    "reported_reference": "Official-spec bandwidth / yen break-even formula",
+    "status": "method reported; source details and comparable measurements not available in this checkout",
+    "pareto_artifact_note": "The 26-row artifact contains inference measurements, not purchase totals."
+  },
   "visual_asset_id": null,
   "brand": null,
   "published_video_id": null,
   "published_video_url": null,
   "next_reuse_entry": "Item 493 owner-reported path: outputs/item-493/README.md (not available in this checkout)",
-  "usage_rule": "Sample-only contract demonstration. Do not use these claims in a public script until a source record with primary URLs, retrieval dates, and comparable measurement conditions is supplied."
+  "usage_rule": "Sample-only contract demonstration. Do not use these claims in a public script until a source record with primary URLs, retrieval dates, complete comparable prices, and matched measurement conditions is supplied."
 }
