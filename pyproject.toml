@@ -16,7 +16,7 @@ dependencies = [
 
 [dependency-groups]
 pv = [
-    "av>=14,<17",
+    "av>=14,<19",
     "faster-whisper>=1.2",
     "nvidia-cublas-cu12",
     "nvidia-cudnn-cu12",
