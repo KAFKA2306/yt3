@@ -32,6 +32,12 @@ task comfyui:update -- --checkout=<dir> --apply          # ff-only で更新し�
 | Anima モデル元 | https://huggingface.co/circlestone-labs/Anima | Hugging Face（CircleStone Labs） |
 | Anima workflow（台帳の 3 本） | `blueprints/Text to Image (Anima Base 1.0).json`、`Text to Image (Anima).json`、`Control to Image (Anima LLLite).json` | 上記 upstream の `blueprints/`。sha256 は台帳に記録済み |
 
+## ローカルで見つかった実体（2026-12-28 の探索）
+
+- WSL `/home/kafka` と `/mnt/m/win11projects`、`/mnt/m/ComfyUI` を `*anima*` と `*.safetensors` で検索。Anima の重み（`anima-preview3-base.safetensors` 等）、Anima の VAE・テキストエンコーダは **見つからなかった**。モデル本体は未取得であり、取得は GPU 排他の範囲外で、オーナーの指示を待つ。
+- Anima の workflow JSON は、ComfyUI 本体 `blueprints/` の 3 本のほかに、pip 版テンプレート `comfyui_workflow_templates_json-0.1.132`（`/home/kafka/.cache/image2outfit-comfyui-pilot/venv/lib/python3.12/site-packages/comfyui_workflow_templates_json/templates/`）に `image_anima_base_v1.json`、`image_anima_preview.json`、`image_anima_lllite_{any_control_to_image,depth_control_to_image,image_inpainting}.json` がある。これは台帳の対象外（追従の正本は ComfyUI upstream の `blueprints/`）。
+- `/mnt/m/win11projects` 配下に ComfyUI の独自 checkout や Anima 関連の資産は見つからなかった。`/mnt/m/win11projects/3d-github-watch/comfyui/` の 5 つの custom node（`ComfyUI-GGUF` ほか）は、いずれも `main` で独自 commit 0、clean。
+
 ## ライセンス（要確認）
 
 Hugging Face の model card は `circlestone-labs-non-commercial-license` と記載している。収益化する yt3 での利用は **UNVERIFIED** であり、採用しない。商用利用の可否は、一次の license 原文で確認するまで判断しない。
