@@ -1,0 +1,10 @@
+{
+	"gpu_scripts": [
+		"scripts/run_with_gpu_exclusive.sh",
+		"scripts/gpu_job_queue.sh"
+	],
+	"chibi_voice_root": "/home/kafka/.local/chibi-voice",
+	"venv_python": ".venv/bin/python",
+	"byosan_env_file": "/home/kafka/2511youtuber/v3/yt3/config/.env.byosan",
+	"local_llm_ports": [18080, 8080]
+}

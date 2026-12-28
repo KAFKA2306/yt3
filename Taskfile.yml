@@ -1,6 +1,10 @@
 version: '3'
 
 tasks:
+  export:preflight:
+    desc: "Check host prerequisites for export without calling a model"
+    cmds: ["bash scripts/preflight_export.sh"]
+
   setup:
     desc: "Install Bun and production-audit Python dependencies from committed lockfiles"
     cmds:
