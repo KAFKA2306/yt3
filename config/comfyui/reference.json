@@ -1,0 +1,35 @@
+{
+	"schema": "comfyui_reference_v1",
+	"upstream": {
+		"repo": "https://github.com/comfyanonymous/ComfyUI.git",
+		"branch": "master",
+		"verified_commit": "f9d2c1082613bce3cbf0c41a8285bc6a91a9f9a6"
+	},
+	"policy": {
+		"local_commits": "forbidden",
+		"update": "git merge --ff-only origin/<branch>",
+		"dirty_worktree": "blocked"
+	},
+	"anima": {
+		"docs_url": "https://docs.comfy.org/tutorials/image/anima/anima",
+		"model_url": "https://huggingface.co/circlestone-labs/Anima",
+		"license": "circlestone-labs-non-commercial-license (non-commercial only; yt3 monetized use is UNVERIFIED and not adopted)",
+		"workflows": [
+			{
+				"id": "text-to-image-anima-base-1.0",
+				"path": "blueprints/Text to Image (Anima Base 1.0).json",
+				"sha256": "109d5fbb880c52fbd8f1f5596a7fd4858d7845e8faa5e32b64c33c573a53533a"
+			},
+			{
+				"id": "text-to-image-anima",
+				"path": "blueprints/Text to Image (Anima).json",
+				"sha256": "ec4dde0805dbbd7a442c9e5434aa92c0dfc0a7d8818570b46f59c391f260ee51"
+			},
+			{
+				"id": "control-to-image-anima-lllite",
+				"path": "blueprints/Control to Image (Anima LLLite).json",
+				"sha256": "924b249ac2fd8f5d685a2dc7abb538becb52004df2791dddc69e1d876734687b"
+			}
+		]
+	}
+}

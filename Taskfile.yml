@@ -451,6 +451,14 @@ tasks:
     desc: "Generate the improvement report directly from run evidence"
     cmds: ["bun src/scripts/improve_report.ts"]
 
+  comfyui:check:
+    desc: "Read-only check of the local ComfyUI checkout and pinned Anima workflows against upstream (CLI_ARGS: --checkout=<dir>, or set YT3_COMFYUI_CHECKOUT)"
+    cmds: ["bun src/scripts/comfyui_reference.ts check {{.CLI_ARGS}}"]
+
+  comfyui:update:
+    desc: "Dry run by default; with CLI_ARGS '--apply' fast-forwards the ComfyUI checkout (ff-only, refuses local commits or dirty tree) and rewrites config/comfyui/reference.json"
+    cmds: ["bun src/scripts/comfyui_reference.ts update {{.CLI_ARGS}}"]
+
   env:refresh:
     desc: "Run one autonomous dev-environment refresh cycle (DRY_RUN=1 prints the command only)"
     cmds: ["bash scripts/env_refresh.sh"]
