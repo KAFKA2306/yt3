@@ -46,6 +46,7 @@ exec 9>"$lock_path"
 export YT3_GPU_LOCK_HELD=1
 
 child_pid=""
+run_started="$(date +%s)"
 
 ctl() {
   /usr/bin/systemctl --user "$@"
@@ -121,6 +122,33 @@ show_processes() {
   echo "GPU compute processes: $output" >&2
 }
 
+# Host RAM (MiB) from /proc/meminfo: used = total - available.
+ram_state() {
+  awk '/^MemTotal:/ {t = $2} /^MemAvailable:/ {a = $2}
+    END {printf "%d %d\n", (t - a) / 1024, a / 1024}' /proc/meminfo
+}
+
+# Resident set (MiB) of the local-llm main process; 0 when it is not running.
+backend_rss_mib() {
+  local pid
+  pid="$(ctl show "$BACKEND_UNIT" --property=MainPID --value 2>/dev/null || echo 0)"
+  if [[ ! "$pid" =~ ^[1-9][0-9]*$ ]]; then
+    echo 0
+    return
+  fi
+  awk '/^VmRSS:/ {printf "%d\n", $2 / 1024}' "/proc/$pid/status" 2>/dev/null || echo 0
+}
+
+# One measurement line per phase: GPU memory, host RAM, backend RSS, elapsed time.
+log_state() {
+  local phase="$1" gpu ram used_ram avail_ram rss
+  gpu="$(show_gpu_state 2>/dev/null || echo "unknown")"
+  ram="$(ram_state)"
+  read -r used_ram avail_ram <<< "$ram"
+  rss="$(backend_rss_mib)"
+  echo "[gpu-exclusive] phase=${phase} gpu_total_used_free_mib=${gpu// /,} ram_used_mib=${used_ram} ram_available_mib=${avail_ram} backend_rss_mib=${rss} elapsed_s=$(($(date +%s) - run_started))" >&2
+}
+
 health_ok() {
   local url="$1" body
   body="$(curl -fsS -m 5 "$url" 2>/dev/null)" || return 1
@@ -152,6 +180,7 @@ restore_local_llm() {
     rc=1
   fi
   echo "local-llm restore: backend healthy in $(($(date +%s) - started))s rc=$rc" >&2
+  log_state restored
   return "$rc"
 }
 
@@ -193,7 +222,9 @@ if ((dry_run == 0)); then
   # The watchdog can start the backend, so stop its timer and any running pass first.
   ctl stop "$WATCHDOG_TIMER" || true
   ctl stop "$WATCHDOG_UNIT" || true
+  log_state before-stop
   force_stop_backend
+  log_state stopped
 else
   echo "GPU admission dry-run: no service or workload state changed"
 fi
