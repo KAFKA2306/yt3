@@ -10,6 +10,34 @@
   <itunes:image href="https://kafka2306.github.io/yt3/byosan/cover.jpg" />
   <image><url>https://kafka2306.github.io/yt3/byosan/cover.jpg</url><title>秒算マネー</title><link>https://kafka2306.github.io/yt3/byosan/</link></image>
   <item>
+    <title>AI推論の検証計算を抑えるAcceptMoE、12組で平均精度90.63%</title>
+    <guid isPermaLink="false">yt3:byosan:2026-12-31-daily-interactive-item684</guid>
+    <enclosure url="https://github.com/KAFKA2306/yt3/releases/download/audio-byosan/byosan-2026-12-31-daily-interactive-item684.m4a" length="1230424" type="audio/mp4" />
+    <itunes:duration>0:01:16</itunes:duration>
+    <description>12組のモデル・タスクで平均精度90.63%。EcoSpecは特定の設定で通常推論比1.62倍の生成速度を示しました。
+
+この動画の要点
+・専門家選択と検証コスト
+・EcoSpecのQwen3-235B-A22B、MT-Bench、greedy batch 1、gamma 4での速度比較
+・精度と速度は別方式・別設定の結果
+
+チャプター
+0:00 精度90.63%、速度1.62倍
+0:20 検証する専門家を選ぶ
+0:31 EcoSpecは通常推論比1.62倍
+0:50 90.63%は12組の平均
+
+参照資料
+AcceptMoE: Commitment-Weighted Self-Sizing Verifier Expert Sets for Efficient MoE Speculative Decoding
+https://arxiv.org/abs/2608.02989
+
+Less Experts, Faster Decoding: Cost-Aware Speculative Decoding for Mixture-of-Experts (EcoSpec)
+https://arxiv.org/abs/2607.12696
+
+Generated with chibi-tts-torano (Apache-2.0)</description>
+    <pubDate>Thu, 31 Dec 2026 12:00:00 GMT</pubDate>
+  </item>
+<item>
     <title>【12月】米国株ITの利益予想+78.8％、予想PERは年初来−38.8％ なぜ期待と警戒が同居？</title>
     <guid isPermaLink="false">yt3:byosan:2026-12-23-daily</guid>
     <enclosure url="https://github.com/KAFKA2306/yt3/releases/download/audio-byosan/byosan-2026-12-23-daily.m4a" length="941332" type="audio/mp4" />
