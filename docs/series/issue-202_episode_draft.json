@@ -1,8 +1,8 @@
 {
 	"schema_version": 1,
 	"metadata": {
-		"title": "Goalは手袋、Metricは返却回数？月面基地の備品窓口",
-		"description": "架空の月面基地の備品返却所を舞台に、Goal・Signal・Metricの違いをコントで説明し、yt3のGitHub Actions CIを具体例にする。観測窓 2026-09-27T12:10:07Z〜2026-10-27T12:10:07Z UTC: completed first-attempt workflow runs 227件、成功217件・失敗10件、成功率95.6%、p95 173秒。件数はPR数ではなくworkflow run数で、生産性やコード品質そのものではない。LinkedIn Corporation (2023), LinkedIn Developer Productivity & Happiness Framework: Goals, Signals, and Metrics (CC BY 4.0). Japanese summary/adaptation; no endorsement implied. Source: https://linkedin.github.io/dph-framework/goals-signals-metrics.html License: https://creativecommons.org/licenses/by/4.0/. The lunar-base sketch is fictional.",
+		"title": "成功の証人はストップウォッチ？ CI法廷",
+		"description": "架空のCI法廷で、成功率と時間だけを証拠にする裁判を描く。Goals・Signals・MetricsをLinkedInの枠組みを参考に日本語で要約・脚色。CI観測は2026-12-03T04:25:00Z〜2027-01-02T04:25:00Zのworkflow 226201883、pull_request、completed、run_attempt=1の36 runs、成功32・失敗4、成功率88.9%、created_at→updated_atのnearest-rank p95 395秒。PR数や生産性・品質そのものではなく、待ち時間を含み得る。出典 https://linkedin.github.io/dph-framework/goals-signals-metrics.html CC BY 4.0 https://creativecommons.org/licenses/by/4.0/ 。LinkedInの承認を示すものではありません。法廷はフィクションです。",
 		"tags": [
 			"ソフトウェア開発",
 			"メトリクス",
@@ -36,8 +36,8 @@
 		},
 		{
 			"id": "yt3-ci-snapshot",
-			"url": "https://api.github.com/repos/KAFKA2306/yt3/actions/workflows/226201883/runs?per_page=100&created=%3E%3D2026-09-27T12%3A10%3A07Z&event=pull_request",
-			"title": "yt3 30-day CI snapshot observed 2026-10-27T12:10:07Z UTC"
+			"url": "https://api.github.com/repos/KAFKA2306/yt3/actions/workflows/226201883/runs?per_page=100&event=pull_request&status=completed&created=2026-12-03T04%3A25%3A00Z..2027-01-02T04%3A25%3A00Z",
+			"title": "yt3 CI snapshot, 2027-01-02T04:25Z"
 		}
 	],
 	"claims": [
@@ -48,12 +48,12 @@
 		},
 		{
 			"id": "claim-ci-observation",
-			"text": "2026-09-27T12:10:07Zから2026-10-27T12:10:07ZまでのGitHub Actions workflow 226201883で、event=pull_request、status=completed、run_attempt=1のworkflow runは227件。作成から完了までのp95は173秒だった。",
+			"text": "2026-12-03T04:25:00Zから2027-01-02T04:25:00Zまでのworkflow 226201883で、pull_request、completed、run_attempt=1のrunは36件。created_atからupdated_atまでのnearest-rank p95は395秒。",
 			"source_ids": ["github-actions-run-api", "yt3-ci-snapshot"]
 		},
 		{
 			"id": "claim-ci-pass-rate",
-			"text": "同じ観測窓のcompleted first-attempt workflow runは217件がsuccess、10件がfailure（217/227=95.6%）。これはworkflow runの率でありPRごとの率ではない。",
+			"text": "同じ観測窓の初回完了runは成功32件、失敗4件（32/36=88.9%）。PR単位ではなくworkflow run単位。",
 			"source_ids": ["github-actions-run-api", "yt3-ci-snapshot"]
 		},
 		{
@@ -70,281 +70,270 @@
 	"assets": [],
 	"visuals": [
 		{
-			"id": "hook-count",
-			"type": "number-highlight",
-			"props": {
-				"number": "5分",
-				"label": "船外活動まで / 右手グローブ迷子"
-			}
-		},
-		{
-			"id": "goal-card",
+			"id": "court",
 			"type": "title",
 			"props": {
-				"title": "本人が使える道具を、正しい人へ、出発前に"
+				"title": "架空のCI法廷"
 			}
 		},
 		{
-			"id": "signal-flow",
+			"id": "goal",
+			"type": "title",
+			"props": {
+				"title": "安全な変更に、判断できる証拠を"
+			}
+		},
+		{
+			"id": "signal",
 			"type": "two-column",
 			"props": {
-				"left": "本人が品物と状態を確認",
-				"right": "装着してエアロックへ"
+				"left": "必要な検査が実行された",
+				"right": "結果を読んで判断できる"
 			}
 		},
 		{
-			"id": "metric-card",
+			"id": "metrics",
 			"type": "number-highlight",
 			"props": {
-				"p95_seconds": 173,
-				"median_seconds": 127,
-				"run_attempt_1_success": "217/227 completed workflow runs (95.6%)",
-				"unit_of_analysis": "workflow_run; multiple runs may come from one PR",
-				"observation_window": "2026-09-27T12:10:07Z to 2026-10-27T12:10:07Z UTC"
+				"success": "32 / 36",
+				"failure": 4,
+				"p95_seconds": 395,
+				"unit_of_analysis": "first-attempt completed workflow runs",
+				"observation_window": "2026-12-03T04:25:00Z to 2027-01-02T04:25:00Z"
 			}
 		},
 		{
-			"id": "boundary-card",
+			"id": "limit",
 			"type": "comparison",
 			"props": {
-				"left": "観測したCIの代理指標",
-				"right": "生産性・品質そのものではない"
+				"left": "時間と成功率",
+				"right": "検査内容と判断"
 			}
 		},
 		{
-			"id": "action-card",
+			"id": "action",
 			"type": "source-card",
 			"props": {
-				"action": "測定値が悪いときの次の調査を先に決める",
-				"fictional_anti_pattern": "同じ手袋をA→B→Aと4往復させ、返却スキャンを1→8に増やす（受取人の装着は未達）",
-				"preserve_safety_checks": true
+				"action": "失敗ログと検査範囲を確認する",
+				"fiction": "時計は時間だけ証言できる"
 			}
 		},
 		{
-			"id": "attribution-card",
+			"id": "credit",
 			"type": "source-card",
 			"props": {
 				"creator": "LinkedIn Corporation (2023)",
-				"work": "LinkedIn Developer Productivity & Happiness Framework: Goals, Signals, and Metrics",
+				"work": "LinkedIn DPH Framework: Goals, Signals, and Metrics",
 				"license": "CC BY 4.0",
 				"source_url": "https://linkedin.github.io/dph-framework/goals-signals-metrics.html",
 				"license_url": "https://creativecommons.org/licenses/by/4.0/",
-				"changes": "Japanese summary and yt3 CI example adaptation",
+				"changes": "Japanese summary and fictional court adaptation",
 				"endorsement": "No endorsement implied"
 			}
 		}
 	],
 	"sections": [
 		{
-			"id": "hook",
-			"title": "Lost glove, perfect metric",
+			"id": "opening",
+			"title": "架空のCI法廷",
 			"dialogue": [
 				{
-					"id": "hook-scene",
-					"speaker": "Narrator (voice pending)",
-					"text": "（架空の月面基地、備品窓口。船外活動まであと5分。）",
-					"visual_ref": "hook-count",
+					"id": "opening-1",
+					"speaker": "Narrator",
+					"text": "架空のCI法廷。今日の証人はストップウォッチです。",
+					"visual_ref": "court",
 					"audio": {
-						"path": "audio/pending-channel-and-voice/hook-scene.wav"
+						"path": "audio/pending-channel-and-voice/opening-1.wav"
 					}
 				},
 				{
-					"id": "hook-captain",
-					"speaker": "Captain (fictional)",
-					"text": "右手の作業グローブがない！",
-					"visual_ref": "hook-count",
+					"id": "opening-2",
+					"speaker": "Judge",
+					"text": "この変更、安全ですか。証人、答えてください。",
+					"visual_ref": "court",
 					"audio": {
-						"path": "audio/pending-channel-and-voice/hook-captain.wav"
+						"path": "audio/pending-channel-and-voice/opening-2.wav"
 					}
 				},
 				{
-					"id": "hook-clerk",
-					"speaker": "Clerk (fictional)",
-					"text": "朗報です。返却スキャン数、今週最高です。",
-					"visual_ref": "hook-count",
+					"id": "opening-3",
+					"speaker": "Watch",
+					"text": "判決まで、ただいま三秒です。",
+					"visual_ref": "court",
 					"audio": {
-						"path": "audio/pending-channel-and-voice/hook-clerk.wav"
+						"path": "audio/pending-channel-and-voice/opening-3.wav"
 					}
 				},
 				{
-					"id": "hook-captain-punch",
-					"speaker": "Captain (fictional)",
-					"text": "手袋は？",
-					"visual_ref": "hook-count",
+					"id": "opening-4",
+					"speaker": "Judge",
+					"text": "まだ何も聞いてない！",
+					"visual_ref": "court",
 					"audio": {
-						"path": "audio/pending-channel-and-voice/hook-captain-punch.wav"
+						"path": "audio/pending-channel-and-voice/opening-4.wav"
 					}
 				}
 			]
 		},
 		{
-			"id": "goal",
-			"title": "Goal",
+			"id": "escalation",
+			"title": "時計の証言",
 			"dialogue": [
 				{
-					"id": "goal-narration",
-					"speaker": "Narrator (voice pending)",
-					"text": "Goalは、出発までに正しい持ち主が使える状態の道具を受け取ること。測り方ではなく、望む結果です。",
-					"visual_ref": "goal-card",
+					"id": "escalation-1",
+					"speaker": "Clerk",
+					"text": "三秒！ 議事録に『迅速で安全』と書きます。",
+					"visual_ref": "court",
 					"audio": {
-						"path": "audio/pending-channel-and-voice/goal-narration.wav"
+						"path": "audio/pending-channel-and-voice/escalation-1.wav"
+					}
+				},
+				{
+					"id": "escalation-2",
+					"speaker": "Judge",
+					"text": "迅速は聞いた。安全は誰が調べたの？",
+					"visual_ref": "court",
+					"audio": {
+						"path": "audio/pending-channel-and-voice/escalation-2.wav"
+					}
+				},
+				{
+					"id": "escalation-3",
+					"speaker": "Watch",
+					"text": "五秒です。早さの証言なら追加できます。",
+					"visual_ref": "court",
+					"audio": {
+						"path": "audio/pending-channel-and-voice/escalation-3.wav"
+					}
+				},
+				{
+					"id": "escalation-4",
+					"speaker": "Clerk",
+					"text": "では証人をもう一人。隣の時計です。",
+					"visual_ref": "court",
+					"audio": {
+						"path": "audio/pending-channel-and-voice/escalation-4.wav"
+					}
+				},
+				{
+					"id": "escalation-5",
+					"speaker": "Judge",
+					"text": "時計を増やしても、検査は増えません！",
+					"visual_ref": "court",
+					"audio": {
+						"path": "audio/pending-channel-and-voice/escalation-5.wav"
 					}
 				}
 			]
 		},
 		{
-			"id": "signal",
-			"title": "Signal",
+			"id": "framework",
+			"title": "GoalとSignal",
 			"dialogue": [
 				{
-					"id": "signal-narration",
-					"speaker": "Narrator (voice pending)",
-					"text": "Signalは、その結果が近づいた兆候。本人が品物と状態を確かめ、装着してエアロックへ向かったか。",
-					"visual_ref": "signal-flow",
+					"id": "framework-1",
+					"speaker": "Narrator",
+					"text": "目標は安全に判断できること。必要な検査が走ったかが兆候。成功率はそれを映す、不完全な指標です。",
+					"visual_ref": "signal",
 					"audio": {
-						"path": "audio/pending-channel-and-voice/signal-narration.wav"
-					}
-				},
-				{
-					"id": "signal-clerk",
-					"speaker": "Clerk (fictional)",
-					"text": "Metricは？",
-					"visual_ref": "signal-flow",
-					"audio": {
-						"path": "audio/pending-channel-and-voice/signal-clerk.wav"
-					}
-				},
-				{
-					"id": "signal-answer",
-					"speaker": "Narrator (voice pending)",
-					"text": "Signalを測る不完全な代理値です。たとえば、初回の正しい受け渡し率と待ち時間。",
-					"visual_ref": "metric-card",
-					"audio": {
-						"path": "audio/pending-channel-and-voice/signal-answer.wav"
+						"path": "audio/pending-channel-and-voice/framework-1.wav"
 					}
 				}
 			]
 		},
 		{
-			"id": "metrics",
-			"title": "A metric goes into orbit",
+			"id": "evidence",
+			"title": "実際のCI",
 			"dialogue": [
 				{
-					"id": "metric-scan",
-					"speaker": "Clerk (fictional)",
-					"text": "でも一番数えやすいのは返却スキャン！",
-					"visual_ref": "action-card",
+					"id": "evidence-1",
+					"speaker": "Narrator",
+					"text": "直近三十日の初回完了runは三十六件。成功三十二、失敗四。成功率は約八十九パーセント。経過時間の九十五パーセンタイルは三百九十五秒でした。",
+					"visual_ref": "metrics",
 					"audio": {
-						"path": "audio/pending-channel-and-voice/metric-scan.wav"
-					}
-				},
-				{
-					"id": "metric-loop",
-					"speaker": "Narrator (voice pending)",
-					"text": "係は同じ手袋を隊員AからBへ、BからAへ4往復。返却スキャンは8回。",
-					"visual_ref": "action-card",
-					"audio": {
-						"path": "audio/pending-channel-and-voice/metric-loop.wav"
-					}
-				},
-				{
-					"id": "metric-count",
-					"speaker": "Clerk (fictional)",
-					"text": "八回返却！先週の八倍です。",
-					"visual_ref": "action-card",
-					"audio": {
-						"path": "audio/pending-channel-and-voice/metric-count.wav"
+						"path": "audio/pending-channel-and-voice/evidence-1.wav"
 					}
 				}
 			]
 		},
 		{
-			"id": "boundary",
-			"title": "What the signal actually says",
+			"id": "reversal",
+			"title": "証人の限界",
 			"dialogue": [
 				{
-					"id": "boundary-captain",
-					"speaker": "Captain (fictional)",
-					"text": "持ち主に届いた？",
-					"visual_ref": "boundary-card",
+					"id": "reversal-1",
+					"speaker": "Judge",
+					"text": "証人、失敗した検査の中身は？",
+					"visual_ref": "limit",
 					"audio": {
-						"path": "audio/pending-channel-and-voice/boundary-captain.wav"
+						"path": "audio/pending-channel-and-voice/reversal-1.wav"
 					}
 				},
 				{
-					"id": "boundary-clerk",
-					"speaker": "Clerk (fictional)",
-					"text": "窓口にあります。記録上は、返却完了です。",
-					"visual_ref": "boundary-card",
+					"id": "reversal-2",
+					"speaker": "Watch",
+					"text": "それを測る針は、当方にはございません。",
+					"visual_ref": "limit",
 					"audio": {
-						"path": "audio/pending-channel-and-voice/boundary-clerk.wav"
+						"path": "audio/pending-channel-and-voice/reversal-2.wav"
 					}
 				},
 				{
-					"id": "boundary-explain",
-					"speaker": "Narrator (voice pending)",
-					"text": "返却回数は増えてもGoalは未達。数えやすい指標をGoalと取り違えると、数字だけが月面を歩きます。",
-					"visual_ref": "boundary-card",
+					"id": "reversal-3",
+					"speaker": "Clerk",
+					"text": "時計の証言だけで判決を書いていました。",
+					"visual_ref": "limit",
 					"audio": {
-						"path": "audio/pending-channel-and-voice/boundary-explain.wav"
+						"path": "audio/pending-channel-and-voice/reversal-3.wav"
+					}
+				},
+				{
+					"id": "reversal-4",
+					"speaker": "Judge",
+					"text": "時計は証人席へ。判決席から降りてください。",
+					"visual_ref": "limit",
+					"audio": {
+						"path": "audio/pending-channel-and-voice/reversal-4.wav"
 					}
 				}
 			]
 		},
 		{
 			"id": "action",
-			"title": "Apply it to yt3",
+			"title": "次の判断",
 			"dialogue": [
 				{
-					"id": "action-goal",
-					"speaker": "Narrator (voice pending)",
-					"text": "yt3のGoalは、安全チェックを弱めず、解釈できるCI結果を早く受け取ること。",
-					"visual_ref": "goal-card",
+					"id": "action-1",
+					"speaker": "Narrator",
+					"text": "時計には待ち時間も入り得ます。数字はPR数でも品質そのものでもありません。失敗ログと検査範囲を調べましょう。",
+					"visual_ref": "action",
 					"audio": {
-						"path": "audio/pending-channel-and-voice/action-goal.wav"
+						"path": "audio/pending-channel-and-voice/action-1.wav"
 					}
 				},
 				{
-					"id": "action-metric",
-					"speaker": "Narrator (voice pending)",
-					"text": "9月27日から10月27日の30日で初回CIは227件。217件成功、10件失敗。成功率95.6%、p95は173秒です。",
-					"visual_ref": "metric-card",
+					"id": "action-2",
+					"speaker": "Clerk",
+					"text": "議事録を訂正します。時計は時間についてのみ、真実を述べました。",
+					"visual_ref": "action",
 					"audio": {
-						"path": "audio/pending-channel-and-voice/action-metric.wav"
+						"path": "audio/pending-channel-and-voice/action-2.wav"
 					}
 				},
 				{
-					"id": "action-limit",
-					"speaker": "Narrator (voice pending)",
-					"text": "これはworkflow runの観測値で、生産性やコード品質そのものではありません。遅い工程や失敗ログを調べるための代理値です。",
-					"visual_ref": "boundary-card",
+					"id": "action-3",
+					"speaker": "Narrator",
+					"text": "枠組みはLinkedInのDPH Frameworkを参考にしています。出典とライセンスは概要欄へ。",
+					"visual_ref": "action",
 					"audio": {
-						"path": "audio/pending-channel-and-voice/action-limit.wav"
-					}
-				},
-				{
-					"id": "action-punch",
-					"speaker": "Captain (fictional)",
-					"text": "目標は隊員が月へ出ること。グラフを外に出すな！",
-					"visual_ref": "action-card",
-					"audio": {
-						"path": "audio/pending-channel-and-voice/action-punch.wav"
-					}
-				},
-				{
-					"id": "action-close",
-					"speaker": "Narrator (voice pending)",
-					"text": "GoalからSignal、Metricへ。数字は次の判断につながって初めて役に立ちます。",
-					"visual_ref": "attribution-card",
-					"audio": {
-						"path": "audio/pending-channel-and-voice/action-close.wav"
+						"path": "audio/pending-channel-and-voice/action-3.wav"
 					}
 				}
 			]
 		}
 	],
 	"thumbnail": {
-		"lines": ["返却数は最高", "手袋はどこ？"]
+		"lines": ["時計は証人", "判決は誰が？"]
 	},
 	"shorts": {
 		"enabled": false
